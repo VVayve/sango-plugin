@@ -47,6 +47,15 @@ struct MapData {
     return *(EncounterData*)bundle[choice]->GetResource(3);
   }
 
+  /// Returns null if the encounter resource is not ready or is too small.
+  INLINE EncounterData* GetEncounterDataOrNull() {
+    if (choice >= 2 || bundle[choice] == nullptr) return nullptr;
+    Bundle* pack = bundle[choice];
+    if (pack->resource_count <= 3 ||
+        pack->GetResourceSize(3) < sizeof(EncounterData)) return nullptr;
+    return reinterpret_cast<EncounterData*>(pack->GetResource(3));
+  }
+
   u32 _0;
   void* archive;
   void* _1;
