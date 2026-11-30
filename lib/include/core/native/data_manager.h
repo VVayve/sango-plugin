@@ -83,6 +83,7 @@ public:
 
   /// Returns the data of the current map.
   INLINE overworld::MapData& GetMapData() const { return *map_data_; }
+  INLINE overworld::MapData* GetMapDataOrNull() const { return map_data_; }
 
   /// Returns the layout of the current world.
   INLINE overworld::WorldLayout& GetWorldLayout() const {

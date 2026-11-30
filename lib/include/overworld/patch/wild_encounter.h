@@ -110,6 +110,12 @@ struct WildEncounter {
   core::Event<void(EncounterData*)> on_encounter_table;
   core::Event<void(MapId, WildPokemon*, u32)> on_wild_pokemon;
 
+  /// Called synchronously around the native wild selection. The before event
+  /// may temporarily change the loaded table; the after event must restore it.
+  /// These are not called outside the overworld process or with invalid data.
+  core::Event<void(MapId, EncounterData*)> on_before_wild_selection;
+  core::Event<void(MapId, EncounterData*)> on_after_wild_selection;
+
   /// How often the wild Pokémon appear: normal, never or at each step.
   enum class Mode : u8 { kNormal, kNever, kAlways };
   Mode mode = Mode::kNormal;

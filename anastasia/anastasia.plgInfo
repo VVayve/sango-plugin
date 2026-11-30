@@ -1,0 +1,22 @@
+Author: Anastasia's Playthrough
+
+Version:
+    Major: 0
+    Minor: 1
+    Revision: 0
+
+Targets:
+    - 0x0011C500
+
+Title: anastasia
+
+Summary: Anastasia's Playthrough
+
+Description: |
+  Anastasia's Playthrough. A ROM hack for Pokemon Alpha Sapphire v1.4, made with Sango Plugin.
+
+Compatibility: Any
+
+MemorySize: 5MiB
+
+UsePrivateMemory: false
