@@ -31,6 +31,7 @@
 #include "core/data_files.h"
 #include "battle/patch/item_extension.h"
 #include "pokemon/native/core_data.h"
+#include "savedata/patch/hack_save.h"
 
 namespace {
 constexpr ItemId kGoldenBottleCap = static_cast<ItemId>(810);
@@ -54,10 +55,50 @@ void RegisterGoldenBottleCap() {
       ItemId::kHeartScale, nullptr, nullptr, 0,
       CanUseGoldenBottleCap, UseGoldenBottleCap, nullptr, false});
 }
+
+constexpr ItemId kSilverBottleCap = static_cast<ItemId>(811);
+constexpr u16 kSilverStatVariable = 500;
+
+// Maker story chooses the stat before Bag use. Zero means no selection.
+// Use the existing synchronous ItemExtension callbacks, not a new Bag hook.
+bool CanUseSilverBottleCap(const pokemon::CoreData& p) {
+  if (p.species == SpeciesId::kNone || p.is_egg) return false;
+  switch (savedata::HackSave::GetVariable(kSilverStatVariable)) {
+    case 1: return p.iv_hp < 31;
+    case 2: return p.iv_attack < 31;
+    case 3: return p.iv_defense < 31;
+    case 4: return p.iv_special_attack < 31;
+    case 5: return p.iv_special_defense < 31;
+    case 6: return p.iv_speed < 31;
+    default: return false;
+  }
+}
+
+const c16* UseSilverBottleCap(pokemon::CoreData& p) {
+  switch (savedata::HackSave::GetVariable(kSilverStatVariable)) {
+    case 1: p.iv_hp = 31; return u"{pokemon}'s HP IV is now 31!";
+    case 2: p.iv_attack = 31; return u"{pokemon}'s Attack IV is now 31!";
+    case 3: p.iv_defense = 31; return u"{pokemon}'s Defense IV is now 31!";
+    case 4: p.iv_special_attack = 31; return u"{pokemon}'s Sp. Atk IV is now 31!";
+    case 5: p.iv_special_defense = 31; return u"{pokemon}'s Sp. Def IV is now 31!";
+    case 6: p.iv_speed = 31; return u"{pokemon}'s Speed IV is now 31!";
+    default: return u"No IV selected.";
+  }
+}
+
+void RegisterSilverBottleCap() {
+  battle::ItemExtension::AddItem({
+      kSilverBottleCap, u"Silver Bottle Cap",
+      u"Maximizes one IV of a Pokemon.\nChoose the stat with the researcher.",
+      ItemId::kHeartScale, nullptr, nullptr, 0,
+      CanUseSilverBottleCap, UseSilverBottleCap, nullptr, false});
+}
+
 } // namespace
 
 void SetUpHack() {
   RegisterGoldenBottleCap();
+  RegisterSilverBottleCap();
   // The files are read again when they change on the SD card. The player can
   // turn it off on the page Sango Maker.
   core::DataFiles::GetInstance().is_live = true;
