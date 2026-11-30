@@ -56,6 +56,9 @@
 #include "ui/main_application.h"
 #include "ui/page/pages.h"
 
+// Optional product-specific extension; absent from stock products.
+__attribute__((weak)) void OnAnastasiaResearcherEnd(script::Context& s);
+
 namespace core {
 namespace {
 
@@ -735,6 +738,9 @@ void RunStory(script::Context& s) {
         break;
       case Op::kCallScript: s.CallScript(static_cast<ScriptId>(in.a)); break;
     }
+  }
+  if (id == 33990 && is_talking && OnAnastasiaResearcherEnd) {
+    OnAnastasiaResearcherEnd(s);
   }
   if (is_talking) s.TalkEnd();
 }
