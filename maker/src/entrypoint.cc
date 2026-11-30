@@ -101,7 +101,7 @@ void RegisterSilverBottleCap() {
 } // namespace
 
 void LoadHackMenu(ui::MainApplication& app, void* args) {
-  app.AddSection("Anastasia - Test 9")
+  app.AddSection("Anastasia")
      .Add("Silver Bottle Cap stat", silver_stat)
      .WithArray(kSilverStats, SIZE(kSilverStats))
      .WithDescription("Choose one IV before Bag use. None disarms the cap. "
@@ -109,9 +109,896 @@ void LoadHackMenu(ui::MainApplication& app, void* args) {
   ui::LoadTopPage(app, args);
 }
 
+
+namespace {
+constexpr ScriptId kZinniaDebugScript = static_cast<ScriptId>(33990);
+const c16* const kDebugSpecies[] = {
+    u"Bulbasaur",
+    u"Ivysaur",
+    u"Venusaur",
+    u"Charmander",
+    u"Charmeleon",
+    u"Charizard",
+    u"Squirtle",
+    u"Wartortle",
+    u"Blastoise",
+    u"Caterpie",
+    u"Metapod",
+    u"Butterfree",
+    u"Weedle",
+    u"Kakuna",
+    u"Beedrill",
+    u"Pidgey",
+    u"Pidgeotto",
+    u"Pidgeot",
+    u"Rattata",
+    u"Raticate",
+    u"Spearow",
+    u"Fearow",
+    u"Ekans",
+    u"Arbok",
+    u"Pikachu",
+    u"Raichu",
+    u"Sandshrew",
+    u"Sandslash",
+    u"Nidoran F",
+    u"Nidorina",
+    u"Nidoqueen",
+    u"Nidoran M",
+    u"Nidorino",
+    u"Nidoking",
+    u"Clefairy",
+    u"Clefable",
+    u"Vulpix",
+    u"Ninetales",
+    u"Jigglypuff",
+    u"Wigglytuff",
+    u"Zubat",
+    u"Golbat",
+    u"Oddish",
+    u"Gloom",
+    u"Vileplume",
+    u"Paras",
+    u"Parasect",
+    u"Venonat",
+    u"Venomoth",
+    u"Diglett",
+    u"Dugtrio",
+    u"Meowth",
+    u"Persian",
+    u"Psyduck",
+    u"Golduck",
+    u"Mankey",
+    u"Primeape",
+    u"Growlithe",
+    u"Arcanine",
+    u"Poliwag",
+    u"Poliwhirl",
+    u"Poliwrath",
+    u"Abra",
+    u"Kadabra",
+    u"Alakazam",
+    u"Machop",
+    u"Machoke",
+    u"Machamp",
+    u"Bellsprout",
+    u"Weepinbell",
+    u"Victreebel",
+    u"Tentacool",
+    u"Tentacruel",
+    u"Geodude",
+    u"Graveler",
+    u"Golem",
+    u"Ponyta",
+    u"Rapidash",
+    u"Slowpoke",
+    u"Slowbro",
+    u"Magnemite",
+    u"Magneton",
+    u"Farfetch'd",
+    u"Doduo",
+    u"Dodrio",
+    u"Seel",
+    u"Dewgong",
+    u"Grimer",
+    u"Muk",
+    u"Shellder",
+    u"Cloyster",
+    u"Gastly",
+    u"Haunter",
+    u"Gengar",
+    u"Onix",
+    u"Drowzee",
+    u"Hypno",
+    u"Krabby",
+    u"Kingler",
+    u"Voltorb",
+    u"Electrode",
+    u"Exeggcute",
+    u"Exeggutor",
+    u"Cubone",
+    u"Marowak",
+    u"Hitmonlee",
+    u"Hitmonchan",
+    u"Lickitung",
+    u"Koffing",
+    u"Weezing",
+    u"Rhyhorn",
+    u"Rhydon",
+    u"Chansey",
+    u"Tangela",
+    u"Kangaskhan",
+    u"Horsea",
+    u"Seadra",
+    u"Goldeen",
+    u"Seaking",
+    u"Staryu",
+    u"Starmie",
+    u"Mr. Mime",
+    u"Scyther",
+    u"Jynx",
+    u"Electabuzz",
+    u"Magmar",
+    u"Pinsir",
+    u"Tauros",
+    u"Magikarp",
+    u"Gyarados",
+    u"Lapras",
+    u"Ditto",
+    u"Eevee",
+    u"Vaporeon",
+    u"Jolteon",
+    u"Flareon",
+    u"Porygon",
+    u"Omanyte",
+    u"Omastar",
+    u"Kabuto",
+    u"Kabutops",
+    u"Aerodactyl",
+    u"Snorlax",
+    u"Articuno",
+    u"Zapdos",
+    u"Moltres",
+    u"Dratini",
+    u"Dragonair",
+    u"Dragonite",
+    u"Mewtwo",
+    u"Mew",
+    u"Chikorita",
+    u"Bayleef",
+    u"Meganium",
+    u"Cyndaquil",
+    u"Quilava",
+    u"Typhlosion",
+    u"Totodile",
+    u"Croconaw",
+    u"Feraligrator",
+    u"Sentret",
+    u"Furret",
+    u"Hoothoot",
+    u"Noctowl",
+    u"Ledyba",
+    u"Ledian",
+    u"Spinarak",
+    u"Ariados",
+    u"Crobat",
+    u"Chinchou",
+    u"Lanturn",
+    u"Pichu",
+    u"Cleffa",
+    u"Igglybuff",
+    u"Togepi",
+    u"Togetic",
+    u"Natu",
+    u"Xatu",
+    u"Mareep",
+    u"Flaaffy",
+    u"Ampharos",
+    u"Bellossom",
+    u"Marill",
+    u"Azumarill",
+    u"Sudowoodo",
+    u"Politoed",
+    u"Hoppip",
+    u"Skiploom",
+    u"Jumpluff",
+    u"Aipom",
+    u"Sunkern",
+    u"Sunflora",
+    u"Yanma",
+    u"Wooper",
+    u"Quagsire",
+    u"Espeon",
+    u"Umbreon",
+    u"Murkrow",
+    u"Slowking",
+    u"Misdreavus",
+    u"Unown",
+    u"Wobbuffet",
+    u"Girafarig",
+    u"Pineco",
+    u"Forretress",
+    u"Dunsparce",
+    u"Gligar",
+    u"Steelix",
+    u"Snubbull",
+    u"Granbull",
+    u"Qwilfish",
+    u"Scizor",
+    u"Shuckle",
+    u"Heracross",
+    u"Sneasel",
+    u"Teddiursa",
+    u"Ursaring",
+    u"Slugma",
+    u"Magcargo",
+    u"Swinub",
+    u"Piloswine",
+    u"Corsola",
+    u"Remoraid",
+    u"Octillery",
+    u"Delibird",
+    u"Mantine",
+    u"Skarmory",
+    u"Houndour",
+    u"Houndoom",
+    u"Kingdra",
+    u"Phanpy",
+    u"Donphan",
+    u"Porygon2",
+    u"Stantler",
+    u"Smeargle",
+    u"Tyrogue",
+    u"Hitmontop",
+    u"Smoochum",
+    u"Elekid",
+    u"Magby",
+    u"Miltank",
+    u"Blissey",
+    u"Raikou",
+    u"Entei",
+    u"Suicune",
+    u"Larvitar",
+    u"Pupitar",
+    u"Tyranitar",
+    u"Lugia",
+    u"Ho-Oh",
+    u"Celebi",
+    u"Treecko",
+    u"Grovyle",
+    u"Sceptile",
+    u"Torchic",
+    u"Combusken",
+    u"Blaziken",
+    u"Mudkip",
+    u"Marshtomp",
+    u"Swampert",
+    u"Poochyena",
+    u"Mightyena",
+    u"Zigzagoon",
+    u"Linoone",
+    u"Wurmple",
+    u"Silcoon",
+    u"Beautifly",
+    u"Cascoon",
+    u"Dustox",
+    u"Lotad",
+    u"Lombre",
+    u"Ludicolo",
+    u"Seedot",
+    u"Nuzleaf",
+    u"Shiftry",
+    u"Taillow",
+    u"Swellow",
+    u"Wingull",
+    u"Pelipper",
+    u"Ralts",
+    u"Kirlia",
+    u"Gardevoir",
+    u"Surskit",
+    u"Masquerain",
+    u"Shroomish",
+    u"Breloom",
+    u"Slakoth",
+    u"Vigoroth",
+    u"Slaking",
+    u"Nincada",
+    u"Ninjask",
+    u"Shedinja",
+    u"Whismur",
+    u"Loudred",
+    u"Exploud",
+    u"Makuhita",
+    u"Hariyama",
+    u"Azurill",
+    u"Nosepass",
+    u"Skitty",
+    u"Delcatty",
+    u"Sableye",
+    u"Mawile",
+    u"Aron",
+    u"Lairon",
+    u"Aggron",
+    u"Meditite",
+    u"Medicham",
+    u"Electrike",
+    u"Manectric",
+    u"Plusle",
+    u"Minun",
+    u"Volbeat",
+    u"Illumise",
+    u"Roselia",
+    u"Gulpin",
+    u"Swalot",
+    u"Carvanha",
+    u"Sharpedo",
+    u"Wailmer",
+    u"Wailord",
+    u"Numel",
+    u"Camerupt",
+    u"Torkoal",
+    u"Spoink",
+    u"Grumpig",
+    u"Spinda",
+    u"Trapinch",
+    u"Vibrava",
+    u"Flygon",
+    u"Cacnea",
+    u"Cacturne",
+    u"Swablu",
+    u"Altaria",
+    u"Zangoose",
+    u"Seviper",
+    u"Lunatone",
+    u"Solrock",
+    u"Barboach",
+    u"Whiscash",
+    u"Corphish",
+    u"Crawdaunt",
+    u"Baltoy",
+    u"Claydol",
+    u"Lileep",
+    u"Cradily",
+    u"Anorith",
+    u"Armaldo",
+    u"Feebas",
+    u"Milotic",
+    u"Castform",
+    u"Kecleon",
+    u"Shuppet",
+    u"Banette",
+    u"Duskull",
+    u"Dusclops",
+    u"Tropius",
+    u"Chimecho",
+    u"Absol",
+    u"Wynaut",
+    u"Snorunt",
+    u"Glalie",
+    u"Spheal",
+    u"Sealeo",
+    u"Walrein",
+    u"Clamperl",
+    u"Huntail",
+    u"Gorebyss",
+    u"Relicanth",
+    u"Luvdisc",
+    u"Bagon",
+    u"Shelgon",
+    u"Salamence",
+    u"Beldum",
+    u"Metang",
+    u"Metagross",
+    u"Regirock",
+    u"Regice",
+    u"Registeel",
+    u"Latias",
+    u"Latios",
+    u"Kyogre",
+    u"Groudon",
+    u"Rayquaza",
+    u"Jirachi",
+    u"Deoxys",
+    u"Turtwig",
+    u"Grotle",
+    u"Torterra",
+    u"Chimchar",
+    u"Monferno",
+    u"Infernape",
+    u"Piplup",
+    u"Prinplup",
+    u"Empoleon",
+    u"Starly",
+    u"Staravia",
+    u"Staraptor",
+    u"Bidoof",
+    u"Bibarel",
+    u"Kricketot",
+    u"Kricketune",
+    u"Shinx",
+    u"Luxio",
+    u"Luxray",
+    u"Budew",
+    u"Roserade",
+    u"Cranidos",
+    u"Rampardos",
+    u"Shieldon",
+    u"Bastiodon",
+    u"Burmy",
+    u"Wormadam",
+    u"Mothim",
+    u"Combee",
+    u"Vespiquen",
+    u"Pachirisu",
+    u"Buizel",
+    u"Floatzel",
+    u"Cherubi",
+    u"Cherrim",
+    u"Shellos",
+    u"Gastrodon",
+    u"Ambipom",
+    u"Drifloon",
+    u"Drifblim",
+    u"Buneary",
+    u"Lopunny",
+    u"Mismagius",
+    u"Honchkrow",
+    u"Glameow",
+    u"Purugly",
+    u"Chingling",
+    u"Stunky",
+    u"Skuntank",
+    u"Bronzor",
+    u"Bronzong",
+    u"Bonsly",
+    u"Mime Jr.",
+    u"Happiny",
+    u"Chatot",
+    u"Spiritomb",
+    u"Gible",
+    u"Gabite",
+    u"Garchomp",
+    u"Munchlax",
+    u"Riolu",
+    u"Lucario",
+    u"Hippopotas",
+    u"Hippowdon",
+    u"Skorupi",
+    u"Drapion",
+    u"Croagunk",
+    u"Toxicroak",
+    u"Carnivine",
+    u"Finneon",
+    u"Lumineon",
+    u"Mantyke",
+    u"Snover",
+    u"Abomasnow",
+    u"Weavile",
+    u"Magnezone",
+    u"Lickilicky",
+    u"Rhyperior",
+    u"Tangrowth",
+    u"Electivire",
+    u"Magmortar",
+    u"Togekiss",
+    u"Yanmega",
+    u"Leafeon",
+    u"Glaceon",
+    u"Gliscor",
+    u"Mamoswine",
+    u"Porygon-Z",
+    u"Gallade",
+    u"Probopass",
+    u"Dusknoir",
+    u"Froslass",
+    u"Rotom",
+    u"Uxie",
+    u"Mesprit",
+    u"Azelf",
+    u"Dialga",
+    u"Palkia",
+    u"Heatran",
+    u"Regigigas",
+    u"Giratina",
+    u"Cresselia",
+    u"Phione",
+    u"Manaphy",
+    u"Darkrai",
+    u"Shaymin",
+    u"Arceus",
+    u"Victini",
+    u"Snivy",
+    u"Servine",
+    u"Serperior",
+    u"Tepig",
+    u"Pignite",
+    u"Emboar",
+    u"Oshawott",
+    u"Dewott",
+    u"Samurott",
+    u"Patrat",
+    u"Watchog",
+    u"Lillipup",
+    u"Herdier",
+    u"Stoutland",
+    u"Purrloin",
+    u"Liepard",
+    u"Pansage",
+    u"Simisage",
+    u"Pansear",
+    u"Simisear",
+    u"Panpour",
+    u"Simipour",
+    u"Munna",
+    u"Musharna",
+    u"Pidove",
+    u"Tranquill",
+    u"Unfezant",
+    u"Blitzle",
+    u"Zebstrika",
+    u"Roggenrola",
+    u"Boldore",
+    u"Gigalith",
+    u"Woobat",
+    u"Swoobat",
+    u"Drillbur",
+    u"Excadrill",
+    u"Audino",
+    u"Timburr",
+    u"Gurdurr",
+    u"Conkeldurr",
+    u"Tympole",
+    u"Palpitoad",
+    u"Seismitoad",
+    u"Throh",
+    u"Sawk",
+    u"Sewaddle",
+    u"Swadloon",
+    u"Leavanny",
+    u"Venipede",
+    u"Whirlipede",
+    u"Scolipede",
+    u"Cottonee",
+    u"Whimsicott",
+    u"Petilil",
+    u"Lilligant",
+    u"Basculin",
+    u"Sandile",
+    u"Krokorok",
+    u"Krookodile",
+    u"Darumaka",
+    u"Darmanitan",
+    u"Maractus",
+    u"Dwebble",
+    u"Crustle",
+    u"Scraggy",
+    u"Scrafty",
+    u"Sigilyph",
+    u"Yamask",
+    u"Cofagrigus",
+    u"Tirtouga",
+    u"Carracosta",
+    u"Archen",
+    u"Archeops",
+    u"Trubbish",
+    u"Garbodor",
+    u"Zorua",
+    u"Zoroark",
+    u"Minccino",
+    u"Cinccino",
+    u"Gothita",
+    u"Gothorita",
+    u"Gothitelle",
+    u"Solosis",
+    u"Duosion",
+    u"Reuniclus",
+    u"Ducklett",
+    u"Swanna",
+    u"Vanillite",
+    u"Vanillish",
+    u"Vanilluxe",
+    u"Deerling",
+    u"Sawsbuck",
+    u"Emolga",
+    u"Karrablast",
+    u"Escavalier",
+    u"Foongus",
+    u"Amoonguss",
+    u"Frillish",
+    u"Jellicent",
+    u"Alomomola",
+    u"Joltik",
+    u"Galvantula",
+    u"Ferroseed",
+    u"Ferrothorn",
+    u"Klink",
+    u"Klang",
+    u"Klinklang",
+    u"Tynamo",
+    u"Eelektrik",
+    u"Eelektross",
+    u"Elgyem",
+    u"Beheeyem",
+    u"Litwick",
+    u"Lampent",
+    u"Chandelure",
+    u"Axew",
+    u"Fraxure",
+    u"Haxorus",
+    u"Cubchoo",
+    u"Beartic",
+    u"Cryogonal",
+    u"Shelmet",
+    u"Accelgor",
+    u"Stunfisk",
+    u"Mienfoo",
+    u"Mienshao",
+    u"Druddigon",
+    u"Golett",
+    u"Golurk",
+    u"Pawniard",
+    u"Bisharp",
+    u"Bouffalant",
+    u"Rufflet",
+    u"Braviary",
+    u"Vullaby",
+    u"Mandibuzz",
+    u"Heatmor",
+    u"Durant",
+    u"Deino",
+    u"Zweilous",
+    u"Hydreigon",
+    u"Larvesta",
+    u"Volcarona",
+    u"Cobalion",
+    u"Terrakion",
+    u"Virizion",
+    u"Tornadus",
+    u"Thundurus",
+    u"Reshiram",
+    u"Zekrom",
+    u"Landorus",
+    u"Kyurem",
+    u"Keldeo",
+    u"Meloetta",
+    u"Genesect",
+    u"Chespin",
+    u"Quilladin",
+    u"Chesnaught",
+    u"Fennekin",
+    u"Braixen",
+    u"Delphox",
+    u"Froakie",
+    u"Frogadier",
+    u"Greninja",
+    u"Bunnelby",
+    u"Diggersby",
+    u"Fletchling",
+    u"Fletchinder",
+    u"Talonflame",
+    u"Scatterbug",
+    u"Spewpa",
+    u"Vivillon",
+    u"Litleo",
+    u"Pyroar",
+    u"Flabébé",
+    u"Floette",
+    u"Florges",
+    u"Skiddo",
+    u"Gogoat",
+    u"Pancham",
+    u"Pangoro",
+    u"Furfrou",
+    u"Espurr",
+    u"Meowstic",
+    u"Honedge",
+    u"Doublade",
+    u"Aegislash",
+    u"Spritzee",
+    u"Aromatisse",
+    u"Swirlix",
+    u"Slurpuff",
+    u"Inkay",
+    u"Malamar",
+    u"Binacle",
+    u"Barbaracle",
+    u"Skrelp",
+    u"Dragalge",
+    u"Clauncher",
+    u"Clawitzer",
+    u"Helioptile",
+    u"Heliolisk",
+    u"Tyrunt",
+    u"Tyrantrum",
+    u"Amaura",
+    u"Aurorus",
+    u"Sylveon",
+    u"Hawlucha",
+    u"Dedenne",
+    u"Carbink",
+    u"Goomy",
+    u"Sliggoo",
+    u"Goodra",
+    u"Klefki",
+    u"Phantump",
+    u"Trevenant",
+    u"Pumpkaboo",
+    u"Gourgeist",
+    u"Bergmite",
+    u"Avalugg",
+    u"Noibat",
+    u"Noivern",
+    u"Xerneas",
+    u"Yveltal",
+    u"Zygarde",
+    u"Diancie",
+    u"Hoopa",
+    u"Volcanion"
+};
+static_assert(SIZE(kDebugSpecies) == 721, "Gen VI National Dex range");
+
+// Test 10.1 demonstrated that the speech bubble must close before lists open.
+s32 DebugChoice(script::Context& s, const c16* prompt,
+                const c16* const* choices, u32 count) {
+  s.Talk(prompt);
+  s.Wait(15);
+  return s.Choose(choices, count, true);
+}
+
+bool DebugConfirm(script::Context& s, const c16* prompt) {
+  s.ShowMessage(prompt);
+  const bool yes = s.AskYesNo(false);
+  s.CloseMessage();
+  s.Wait(15);
+  return yes;
+}
+
+// All values are <=999. Write digits without a game formatter with an
+// implicit output capacity. Returns the number of characters written.
+u32 WriteDebugNumber(c16* out, u32 value) {
+  u32 n = 0;
+  if (value >= 100) out[n++] = static_cast<c16>(u'0' + value / 100);
+  if (value >= 10) out[n++] = static_cast<c16>(u'0' + (value / 10) % 10);
+  out[n++] = static_cast<c16>(u'0' + value % 10);
+  out[n] = 0;
+  return n;
+}
+
+s32 DebugQuantity(script::Context& s) {
+  static const c16* const options[] = {
+    u"1", u"2", u"5", u"10", u"25", u"50", u"99", u"100", u"Custom (1-999)", u"Cancel"
+  };
+  static const u16 quantities[] = {1, 2, 5, 10, 25, 50, 99, 100};
+  const s32 choice = DebugChoice(s, u"How many would you like?", options, SIZE(options));
+  if (choice < 0 || choice >= 9) return -1;
+  if (choice < 8) return quantities[choice];
+  static const c16* const digits[] = {
+    u"0",u"1",u"2",u"3",u"4",u"5",u"6",u"7",u"8",u"9",u"Cancel"
+  };
+  const s32 h = DebugChoice(s, u"Choose the hundreds digit.", digits, SIZE(digits));
+  if (h < 0 || h > 9) return -1;
+  const s32 t = DebugChoice(s, u"Choose the tens digit.", digits, SIZE(digits));
+  if (t < 0 || t > 9) return -1;
+  const s32 o = DebugChoice(s, u"Choose the ones digit.", digits, SIZE(digits));
+  if (o < 0 || o > 9) return -1;
+  return h * 100 + t * 10 + o;
+}
+
+void DebugGiveItem(script::Context& s) {
+  const c16* choices[32] = {};
+  ItemId ids[31] = {};
+  u32 n = 0;
+  // The first two entries are the registered Bottle Caps; include newly
+  // registered custom items automatically (up to 30 per this prototype).
+  for (u32 i = 0; i < battle::ItemExtension::GetCount() && n < 30; i++) {
+    const auto& spec = battle::ItemExtension::GetItem(i);
+    const u32 id = static_cast<u32>(spec.id);
+    if (id < battle::ItemExtension::kFirstId || spec.name == nullptr) continue;
+    ids[n] = spec.id;
+    choices[n++] = spec.name;
+  }
+  ids[n] = ItemId::kMasterBall;
+  choices[n++] = u"Master Ball";
+  choices[n] = u"Cancel";
+  const s32 choice = DebugChoice(s, u"Which item should I give you?", choices, n + 1);
+  if (choice < 0 || static_cast<u32>(choice) >= n) return;
+  const ItemId item = ids[choice];
+  const s32 quantity = DebugQuantity(s);
+  if (quantity <= 0 || quantity > 999) return;
+  if (!DebugConfirm(s, u"Add these items to your Bag?")) return;
+  const u16 amount = static_cast<u16>(quantity);
+  const u32 before = s.CountItem(item);
+  if (before > 999 || amount > 999 - before || !s.CanGiveItem(item, amount)) {
+    s.Talk(u"There is not enough room in your Bag.");
+    return;
+  }
+  s.GiveItem(item, amount);
+  const u32 after = s.CountItem(item);
+  if (after != before + amount) {
+    s.Talk(u"Check your Bag. The amount added was not what I expected.");
+    return;
+  }
+  s.PlayJingle(script::kJingleItem);
+  s.Talk(u"There you go!");
+}
+
+s32 DebugChooseSpecies(script::Context& s) {
+  static const c16* const regions[] = {
+    u"Kanto",u"Johto",u"Hoenn",u"Sinnoh",u"Unova",u"Kalos",u"Cancel"
+  };
+  static const u16 first[] = {1,152,252,387,494,650};
+  static const u16 last[] = {151,251,386,493,649,721};
+  const s32 region = DebugChoice(s, u"Choose a National Dex region.", regions, SIZE(regions));
+  if (region < 0 || region >= 6) return -1;
+  c16 ranges[8][24] = {};
+  const c16* range_choices[9] = {};
+  u32 count = 0;
+  for (u32 start = first[region]; start <= last[region]; start += 25) {
+    const u32 end = start + 24 < last[region] ? start + 24 : last[region];
+    u32 pos = WriteDebugNumber(ranges[count], start);
+    ranges[count][pos++] = u'-';
+    WriteDebugNumber(ranges[count] + pos, end);
+    range_choices[count] = ranges[count];
+    count++;
+  }
+  range_choices[count] = u"Cancel";
+  const s32 group = DebugChoice(s, u"Choose a National Dex number range.", range_choices, count + 1);
+  if (group < 0 || static_cast<u32>(group) >= count) return -1;
+  const u32 start = first[region] + static_cast<u32>(group) * 25;
+  const u32 end = start + 24 < last[region] ? start + 24 : last[region];
+  const c16* choices[26] = {};
+  for (u32 i = start; i <= end; i++) choices[i-start] = kDebugSpecies[i-1];
+  const u32 size = end - start + 1;
+  choices[size] = u"Cancel";
+  const s32 choice = DebugChoice(s, u"Which Pokemon should appear?", choices, size + 1);
+  if (choice < 0 || static_cast<u32>(choice) >= size) return -1;
+  return static_cast<s32>(start) + choice;
+}
+
+s32 DebugChooseLevel(script::Context& s) {
+  static const c16* const ranges[] = {
+    u"1-10",u"11-20",u"21-30",u"31-40",u"41-50",
+    u"51-60",u"61-70",u"71-80",u"81-90",u"91-100",u"Cancel"
+  };
+  const s32 range = DebugChoice(s, u"Choose a level range.", ranges, SIZE(ranges));
+  if (range < 0 || range >= 10) return -1;
+  c16 labels[10][4] = {};
+  const c16* choices[11] = {};
+  for (u32 i = 0; i < 10; i++) {
+    WriteDebugNumber(labels[i], static_cast<u32>(range) * 10 + i + 1);
+    choices[i] = labels[i];
+  }
+  choices[10] = u"Cancel";
+  const s32 choice = DebugChoice(s, u"Choose the exact level.", choices, SIZE(choices));
+  if (choice < 0 || choice >= 10) return -1;
+  return range * 10 + choice + 1;
+}
+
+void ZinniaDebug(script::Context& s) {
+  s32 species = -1, level = -1;
+  {
+    script::Conversation talk(s);
+    static const c16* const actions[] = {u"Spawn Item", u"Pokemon Encounter", u"Cancel"};
+    const s32 action = DebugChoice(s, u"What would you like to test today?", actions, SIZE(actions));
+    if (action == 0) {
+      DebugGiveItem(s);
+      return;
+    }
+    if (action != 1) return;
+    species = DebugChooseSpecies(s);
+    if (species < 1 || species > 721) return;
+    level = DebugChooseLevel(s);
+    if (level < 1 || level > 100) return;
+    if (!DebugConfirm(s, u"Start the wild encounter now?")) return;
+  } // End conversation before the battle, including the loss path.
+  s.WildBattle(static_cast<SpeciesId>(species), static_cast<u8>(level));
+}
+} // namespace
+
 void SetUpHack() {
   RegisterGoldenBottleCap();
   RegisterSilverBottleCap();
+  script::NativeScript::Register(kZinniaDebugScript, ZinniaDebug);
   // The files are read again when they change on the SD card. The player can
   // turn it off on the page Sango Maker.
   core::DataFiles::GetInstance().is_live = true;
