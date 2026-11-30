@@ -167,7 +167,17 @@ void OnAnastasiaResearcherEnd(script::Context& s) {
   for (u32 i = 0; i < 6; i++) {
     const u32 iv = ReadSilverIV(before, i);
     any_imperfect = any_imperfect || iv < 31;
-    core::Utils::Format(labels[i], u"%s (%u/31)", names[i], iv);
+    u32 n = 0;
+    for (const c16* ch = names[i]; *ch; ++ch) labels[i][n++] = *ch;
+    labels[i][n++] = u' ';
+    labels[i][n++] = u'(';
+    if (iv >= 10) labels[i][n++] = static_cast<c16>(u'0' + iv / 10);
+    labels[i][n++] = static_cast<c16>(u'0' + iv % 10);
+    labels[i][n++] = u'/';
+    labels[i][n++] = u'3';
+    labels[i][n++] = u'1';
+    labels[i][n++] = u')';
+    labels[i][n] = 0;
     choices[i] = labels[i];
   }
   choices[6] = u"Cancel";
