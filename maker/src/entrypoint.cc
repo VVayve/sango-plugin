@@ -31,6 +31,7 @@
 #include "core/data_files.h"
 #include "battle/patch/item_extension.h"
 #include "pokemon/native/core_data.h"
+#include "savedata/native/pokemon_team.h"
 
 namespace {
 constexpr ItemId kGoldenBottleCap = static_cast<ItemId>(810);
@@ -116,4 +117,114 @@ void SetUpHack() {
   // turn it off on the page Sango Maker.
   core::DataFiles::GetInstance().is_live = true;
   core::DataFiles::Load();
+}
+
+namespace {
+u32 ReadSilverIV(const pokemon::CoreData& p, u32 stat) {
+  switch (stat) {
+    case 0: return p.iv_hp;
+    case 1: return p.iv_attack;
+    case 2: return p.iv_defense;
+    case 3: return p.iv_special_attack;
+    case 4: return p.iv_special_defense;
+    case 5: return p.iv_speed;
+    default: return 31;
+  }
+}
+bool SameSilverTarget(const pokemon::CoreData& a, const pokemon::CoreData& b) {
+  return a.encryption_key == b.encryption_key && a.id == b.id &&
+      a.shiny_id == b.shiny_id && a.species == b.species &&
+      a.iv_flags == b.iv_flags;
+}
+}
+
+// Runs only at the end of the existing Littleroot researcher's story.
+// Native overworld list/party UI; never opens a renderer inside the Bag.
+void OnAnastasiaResearcherEnd(script::Context& s) {
+  if (!s.HasItem(kSilverBottleCap)) return;
+  s.ShowMessage(u"Would you like to use a Silver Bottle Cap?");
+  const bool wants_cap = s.AskYesNo(true);
+  s.CloseMessage();
+  if (!wants_cap) return;
+
+  s.Talk(u"Choose the Pokemon you want to train.");
+  const s32 slot = s.SelectPokemon();
+  if (slot < 0 || slot >= 6) return;
+  auto* target = savedata::PokemonTeam::GetInstance().Get(static_cast<u32>(slot));
+  if (target == nullptr || target->core == nullptr) return;
+  const pokemon::CoreData before = pokemon::ReadPokemon(*target->core);
+  if (before.is_egg || before.species == SpeciesId::kNone) {
+    s.Talk(u"I cannot train an Egg.");
+    return;
+  }
+
+  static const c16* const names[] = {
+    u"HP", u"Attack", u"Defense", u"Sp. Atk", u"Sp. Def", u"Speed"
+  };
+  c16 labels[6][24] = {};
+  const c16* choices[7] = {};
+  bool any_imperfect = false;
+  for (u32 i = 0; i < 6; i++) {
+    const u32 iv = ReadSilverIV(before, i);
+    any_imperfect = any_imperfect || iv < 31;
+    core::Utils::Format(labels[i], u"%s (%u/31)", names[i], iv);
+    choices[i] = labels[i];
+  }
+  choices[6] = u"Cancel";
+  if (!any_imperfect) {
+    s.Talk(u"This Pokemon already has perfect IVs!");
+    return;
+  }
+
+  s.ShowMessage(u"Which IV should I maximize?");
+  const s32 choice = s.Choose(choices, 7, true);
+  s.CloseMessage();
+  if (choice < 0 || choice >= 6) return;
+  const u32 stat = static_cast<u32>(choice);
+  if (ReadSilverIV(before, stat) == 31) {
+    s.Talk(u"That IV is already perfect. Keep your cap!");
+    return;
+  }
+  s.ShowMessage(u"Use one Silver Bottle Cap on this stat?");
+  const bool confirmed = s.AskYesNo(true);
+  s.CloseMessage();
+  if (!confirmed) return;
+
+  // Reacquire the party slot after the UI has yielded. No live decrypted
+  // Pokemon data or saved pointer is retained across the confirmation.
+  target = savedata::PokemonTeam::GetInstance().Get(static_cast<u32>(slot));
+  if (target == nullptr || target->core == nullptr) return;
+  const pokemon::CoreData now = pokemon::ReadPokemon(*target->core);
+  if (!SameSilverTarget(before, now) || ReadSilverIV(now, stat) >= 31) {
+    s.Talk(u"The Pokemon has changed. Please try again.");
+    return;
+  }
+
+  const u32 count = s.CountItem(kSilverBottleCap);
+  if (count == 0) {
+    s.Talk(u"You have no Silver Bottle Caps left.");
+    return;
+  }
+  // Check the inventory delta, rather than assuming ItemSub's return value
+  // for a custom item. No yield between removing the cap and changing the IV.
+  s.TakeItem(kSilverBottleCap, 1);
+  const u32 remaining = s.CountItem(kSilverBottleCap);
+  if (remaining != count - 1) {
+    if (remaining < count) s.GiveItem(kSilverBottleCap, count - remaining);
+    s.Talk(u"I could not use the cap. Check your Bag.");
+    return;
+  }
+  {
+    pokemon::EditPokemon edit(*target);
+    switch (stat) {
+      case 0: edit->iv_hp = 31; break;
+      case 1: edit->iv_attack = 31; break;
+      case 2: edit->iv_defense = 31; break;
+      case 3: edit->iv_special_attack = 31; break;
+      case 4: edit->iv_special_defense = 31; break;
+      case 5: edit->iv_speed = 31; break;
+    }
+  }
+  silver_stat = 0;
+  s.Talk(u"All done! That IV is now 31.");
 }
