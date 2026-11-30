@@ -186,9 +186,11 @@ void OnAnastasiaResearcherEnd(script::Context& s) {
     return;
   }
 
-  s.ShowMessage(u"Which IV should I maximize?");
+  // The native talk bubble overlaps the upper-right list menu. Dismiss it
+  // first and allow the close animation to finish before opening the list.
+  s.Talk(u"Which IV should I maximize?");
+  s.Wait(15);
   const s32 choice = s.Choose(choices, 7, true);
-  s.CloseMessage();
   if (choice < 0 || choice >= 6) return;
   const u32 stat = static_cast<u32>(choice);
   if (ReadSilverIV(before, stat) == 31) {
