@@ -520,7 +520,8 @@ public:
    */
   BattleResult WildBattle(SpeciesId species, u8 level,
                           FormId form = FormId::kNormal,
-                          overworld::StaticEncounter* borrowed_row = nullptr) {
+                          overworld::StaticEncounter* borrowed_row = nullptr,
+                          ShinyRoll shiny_roll = ShinyRoll::kRandom) {
     if ((borrowed_row == nullptr && pokemon::address::kStaticEncounterTable == 0) ||
         natives_.CallWildBattle == nullptr) {
       ui::Log::Print(u"script: no wild battle in this game");
@@ -534,7 +535,7 @@ public:
     row.species = species;
     row.form = form;
     row.level = level;
-    row.is_shiny = ShinyRoll::kRandom;
+    row.is_shiny = shiny_roll;
     row.gender = GenderRoll::kRandom;
     row.ability = AbilitySlot::kRandom;
     row.kind = StaticEncounterKind::kNormal;
