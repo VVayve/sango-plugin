@@ -65,40 +65,10 @@ void RegisterGoldenBottleCap() {
 }
 
 constexpr ItemId kSilverBottleCap = static_cast<ItemId>(811);
-// Test 9: select a stat in the existing frame-driven Sango menu first.
-// Zero is deliberately disarmed; a successful use clears the selection.
-u8 silver_stat = 0;
-const c8* kSilverStats[] = {
-    "None", "HP", "Attack", "Defense", "Sp. Attack", "Sp. Defense", "Speed"
-};
-
-bool CanUseSilverBottleCap(const pokemon::CoreData& p) {
-  if (p.species == SpeciesId::kNone || p.is_egg) return false;
-  switch (silver_stat) {
-    case 1: return p.iv_hp < 31;
-    case 2: return p.iv_attack < 31;
-    case 3: return p.iv_defense < 31;
-    case 4: return p.iv_special_attack < 31;
-    case 5: return p.iv_special_defense < 31;
-    case 6: return p.iv_speed < 31;
-    default: return false;
-  }
-}
-
-const c16* UseSilverBottleCap(pokemon::CoreData& p) {
-  // RecoverHook rechecks eligibility before calling this function.
-  const u8 selected = silver_stat;
-  silver_stat = 0;
-  switch (selected) {
-    case 1: p.iv_hp = 31; return u"{pokemon}'s HP IV is now 31!";
-    case 2: p.iv_attack = 31; return u"{pokemon}'s Attack IV is now 31!";
-    case 3: p.iv_defense = 31; return u"{pokemon}'s Defense IV is now 31!";
-    case 4: p.iv_special_attack = 31; return u"{pokemon}'s Sp. Atk IV is now 31!";
-    case 5: p.iv_special_defense = 31; return u"{pokemon}'s Sp. Def IV is now 31!";
-    case 6: p.iv_speed = 31; return u"{pokemon}'s Speed IV is now 31!";
-    default: return nullptr;
-  }
-}
+// The Bag handler owns this item's interaction. If interception is not
+// available, the ordinary medicine path must refuse rather than consume.
+bool CanUseSilverBottleCap(const pokemon::CoreData&) { return false; }
+const c16* UseSilverBottleCap(pokemon::CoreData&) { return nullptr; }
 
 void RegisterSilverBottleCap() {
   battle::ItemExtension::AddItem({
@@ -127,7 +97,6 @@ u32 field_frames = 0;
 bool pending_menu_close_sent = false;
 u32 bag_closed_frames = 0;
 u8 synthetic_x_phase = 0;
-bool synthetic_x_seen = false;
 pokemon::CoreData pending_core{};
 
 bool Readable(uptr address) {
@@ -163,7 +132,6 @@ bool NativeSilverReady() {
   if (READ32(kBagUse) == 0xE92D43F0 && READ32(kBagUse + 4) == 0xE1A06000) {
     silver_bag_hook.Install(kBagUse, SilverBagUse, /*process=*/1);
     silver_bag_hook.Enable(true);
-    ui::Log::Print(u"SBC native handler installed");
   }
   return READ32(kBagUse) == 0xE51FF004 &&
       READ32(kBagUse + 4) == reinterpret_cast<uptr>(&SilverBagUse);
@@ -196,12 +164,10 @@ s32 SilverBagUse(uptr bag) {
   if (!work || !Readable(work) || READ16(work + 0x4c) != 811)
     return silver_bag_hook(bag);
   const uptr input = READ32(bag + 8);
-  if (silver_stat != 0 || pending_silver) return silver_bag_hook(bag);
+  if (pending_silver) return silver_bag_hook(bag);
   if (!input || !Readable(input) || READ8(input) != 0 || !NativeSilverReady()) {
-    ui::Log::Print(u"SBC native handler: unsupported Bag context");
     return silver_bag_hook(bag);
   }
-  ui::Log::Print(u"SBC native handler: selected target");
   const auto* selected = reinterpret_cast<savedata::PokemonParam*>(
       READ32(work + 0x58));
   // The Bag works with party PokemonParam pointers. Refuse unidentified
@@ -218,17 +184,14 @@ s32 SilverBagUse(uptr bag) {
     pending_menu_close_sent = false;
     bag_closed_frames = 0;
     synthetic_x_phase = 0;
-    synthetic_x_seen = false;
     pending_silver = 1;
     // Clear both result halfwords as the native cancel/exit path does.
     // Never call the medicine routine, which would consume the item.
     *reinterpret_cast<volatile u16*>(input + 64) = 0;
     *reinterpret_cast<volatile u16*>(input + 66) = 0;
-    ui::Log::Print(u"SBC closing Bag; target slot %u", slot);
     return core::GameFunction<s32(uptr)>::Call(kBagClose, bag);
   }
   // Do not guess at targets or allow native recovery with no selected stat.
-  ui::Log::Print(u"SBC target not matched or no imperfect IV/cap");
   return silver_bag_hook(bag);
 }
 
@@ -237,7 +200,6 @@ void SilverTalk(script::Context& s, const c16* text) {
 }
 void SilverFieldMenu(script::Context& s) {
   if (pending_silver != 2) return;
-  ui::Log::Print(u"SBC field script started");
   const u32 slot = pending_slot;
   const auto before = pending_core;
   pending_silver = 0;
@@ -319,10 +281,7 @@ void SilverFieldMenu(script::Context& s) {
 bool AnastasiaSilverPreview(const pokemon::CoreData& p, uptr caller) {
   (void)p;
 #ifdef GAME_ORAS
-  if (caller == kBagCheckReturn && silver_stat == 0 && !pending_silver) {
-    const bool ready = NativeSilverReady();
-    ui::Log::Print(u"SBC observed check; handler ready=%u", static_cast<u32>(ready));
-  }
+  if (caller == kBagCheckReturn && !pending_silver) NativeSilverReady();
 #else
   (void)caller;
 #endif
@@ -341,11 +300,6 @@ u32 AnastasiaSyntheticButtons(u8 channel, u32 kind) {
        synthetic_x_phase <= 2) ||
       ((kind == 5 || kind == 6) && synthetic_x_phase == 4);
   if (!active) return 0;
-  if (!synthetic_x_seen) {
-    synthetic_x_seen = true;
-    ui::Log::Print(u"SBC synthetic X read: kind=%u ch=%u", kind,
-                   static_cast<u32>(channel));
-  }
   return static_cast<u32>(Key::kX);
 #else
   (void)channel; (void)kind;
@@ -363,8 +317,7 @@ void AnastasiaObserveCloseInput(uptr caller, u32 key, u8 channel,
       pending_menu_close_sent) return;
   pending_menu_close_sent = true;
   synthetic_x_phase = 0;
-  ui::Log::Print(u"SBC manual close k%u LR=%08x", kind,
-                 static_cast<u32>(caller));
+  (void)caller; (void)kind;
 #else
   (void)caller; (void)key; (void)channel; (void)kind; (void)pressed;
 #endif
@@ -380,7 +333,6 @@ void UpdateHack() {
     return;
   }
   if (++pending_frames > 600) {
-    ui::Log::Print(u"SBC field transition timed out");
     pending_silver = 0;
     synthetic_x_phase = 0;
     return;
@@ -405,14 +357,11 @@ void UpdateHack() {
     if (bag_closed_frames < 30) return;
     pending_menu_close_sent = true;
     synthetic_x_phase = 1;
-    ui::Log::Print(u"SBC synthetic X press armed");
     return;
   }
   if (synthetic_x_phase != 0) {
     if (++synthetic_x_phase <= 4) return;
     synthetic_x_phase = 0;
-    ui::Log::Print(u"SBC synthetic X press complete; read=%u",
-                   static_cast<u32>(synthetic_x_seen));
   }
   if (READ32(sys::address::kGameManager) == 0 ||
       !core::ProcessManager::IsOverworldActive()) {
@@ -432,20 +381,9 @@ void UpdateHack() {
   if (++field_frames < 15) return;
   if (engine->ReserveScript(kSilverFieldScript)) {
     pending_silver = 2;
-    ui::Log::Print(u"SBC field script reserved");
   }
 #endif
 }
-
-void LoadHackMenu(ui::MainApplication& app, void* args) {
-  app.AddSection("Anastasia")
-     .Add("Silver Cap legacy stat", silver_stat)
-     .WithArray(kSilverStats, SIZE(kSilverStats))
-     .WithDescription("None uses the native menu. Other choices use the legacy "
-                      "single-use stat selection.");
-  ui::LoadTopPage(app, args);
-}
-
 
 namespace {
 constexpr ScriptId kZinniaDebugScript = static_cast<ScriptId>(33990);
