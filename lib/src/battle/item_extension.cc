@@ -47,6 +47,7 @@
 #include "system/address.h"
 #include "core/problems.h"
 #include "core/translations.h"
+#include "ui/log.h"
 
 namespace battle {
 
@@ -412,8 +413,46 @@ void ExpandMessage(const c16* text, const pokemon::CoreData& core, c16* out,
 
 // The Bag asks if a medicine can act on a Pokémon. A new usable item asks its
 // own function.
+namespace {
+struct SilverTraceEntry {
+  uptr caller;
+  u16 move;
+  u8 kind;
+  u8 allowed;
+};
+SilverTraceEntry silver_trace_entries[32] = {};
+u32 silver_trace_count = 0;
+
+// Passive diagnostic only. Each distinct event is logged once. No writes to
+// game code, Bag, Pokemon or inventory are made by the trace.
+void TraceSilverCall(uptr caller, u16 move, u8 kind, bool allowed) {
+  for (u32 i = 0; i < silver_trace_count; ++i) {
+    const auto& e = silver_trace_entries[i];
+    if (e.caller == caller && e.move == move &&
+        e.kind == kind && e.allowed == allowed) return;
+  }
+  if (silver_trace_count >= SIZE(silver_trace_entries)) return;
+  silver_trace_entries[silver_trace_count++] = {
+    caller, move, kind, static_cast<u8>(allowed)
+  };
+  ui::Log::Print(u"SBC %s LR=%08x move=%u ok=%u",
+                 kind == 0 ? u"check" : u"use", static_cast<u32>(caller),
+                 static_cast<u32>(move), static_cast<u32>(allowed));
+  const uptr pc = (caller & ~static_cast<uptr>(1));
+  MemInfo info;
+  PageInfo page;
+  if (pc >= 4 && R_SUCCEEDED(svcQueryMemory(&info, &page, pc - 4)) &&
+      (info.perm & MEMPERM_READ) && pc - 4 >= info.base_addr &&
+      pc - info.base_addr <= info.size && (pc & 3) == 0) {
+    ui::Log::Print(u"SBC code=%08x region=%08x",
+                   READ32(pc - 4), static_cast<u32>(info.base_addr));
+  }
+}
+} // namespace
+
 bool ItemExtension::RecoverCheckHook(void* pokemon, u16 item, u16 move,
                                      void* heap) {
+  const uptr caller = reinterpret_cast<uptr>(__builtin_return_address(0));
   auto& self = GetInstance();
   self.has_use_message_ = false;
   const ItemSpec* spec = FindItem(static_cast<ItemId>(item));
@@ -426,6 +465,7 @@ bool ItemExtension::RecoverCheckHook(void* pokemon, u16 item, u16 move,
   WithCoreData(pokemon, [&](pokemon::CoreData& core) {
     can_use = spec->can_use(core);
   });
+  if (item == 811) TraceSilverCall(caller, move, 0, can_use);
   return can_use;
 }
 
@@ -433,6 +473,7 @@ bool ItemExtension::RecoverCheckHook(void* pokemon, u16 item, u16 move,
 // keeps its message for the Bag.
 bool ItemExtension::RecoverHook(void* pokemon, u16 item, u16 move, u16 place,
                                 void* helper, void* heap) {
+  const uptr caller = reinterpret_cast<uptr>(__builtin_return_address(0));
   auto& self = GetInstance();
   const ItemSpec* spec = FindItem(static_cast<ItemId>(item));
   if (spec == nullptr || spec->use == nullptr) {
@@ -451,6 +492,7 @@ bool ItemExtension::RecoverHook(void* pokemon, u16 item, u16 move, u16 place,
     ExpandMessage(message != nullptr ? message : kDefault, core,
                   self.use_message_, SIZE(self.use_message_));
   });
+  if (item == 811) TraceSilverCall(caller, move, 1, applied);
   if (!applied) {
     self.has_use_message_ = false;
     return false;
