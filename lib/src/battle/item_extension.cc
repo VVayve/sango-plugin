@@ -48,6 +48,9 @@
 #include "core/problems.h"
 #include "core/translations.h"
 
+// Optional Anastasia field-menu preview. Never changes the actual recovery check.
+__attribute__((weak)) bool AnastasiaSilverPreview(const pokemon::CoreData&, uptr);
+
 namespace battle {
 
 namespace {
@@ -422,9 +425,15 @@ bool ItemExtension::RecoverCheckHook(void* pokemon, u16 item, u16 move,
   }
   if (spec->changes_hp) EnableHpBarHook();
   if (spec->can_use == nullptr) return true;
+  const uptr caller = reinterpret_cast<uptr>(__builtin_return_address(0));
   bool can_use = false;
   WithCoreData(pokemon, [&](pokemon::CoreData& core) {
-    can_use = spec->can_use(core);
+    if (item == 811 && AnastasiaSilverPreview != nullptr &&
+        AnastasiaSilverPreview(core, caller)) {
+      can_use = true;
+    } else {
+      can_use = spec->can_use(core);
+    }
   });
   return can_use;
 }
