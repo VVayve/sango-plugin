@@ -29,6 +29,8 @@
 
 // Optional product-specific input handling; absent in standard Sango.
 __attribute__((weak)) bool AnastasiaCloseFieldMenu(uptr caller, u32 key, u8 channel);
+// Read-only trace of actual input results, enabled only by the product.
+__attribute__((weak)) void AnastasiaObserveCloseInput(uptr caller, u32 key, u8 channel, u32 kind, bool pressed);
 
 namespace core {
 namespace {
@@ -44,9 +46,12 @@ bool IsHidden(u8 channel) {
 HOOK(bool, IsKeyPressed, (void* device, u32 key, u8 channel),
      sys::address::kControllerIsKeyPressed) {
   if (IsHidden(channel)) return false;
-  if (AnastasiaCloseFieldMenu &&
-      AnastasiaCloseFieldMenu(reinterpret_cast<uptr>(__builtin_return_address(0)), key, channel)) return true;
-  return original(device, key, channel);
+  const uptr caller = reinterpret_cast<uptr>(__builtin_return_address(0));
+  if (AnastasiaCloseFieldMenu && AnastasiaCloseFieldMenu(caller, key, channel)) return true;
+  const bool result = original(device, key, channel);
+  if (result && AnastasiaObserveCloseInput)
+    AnastasiaObserveCloseInput(caller, key, channel, 0, true);
+  return result;
 }
 
 HOOK(bool, IsKeyReleased, (void* device, u32 key, u8 channel),
@@ -58,7 +63,11 @@ HOOK(bool, IsKeyReleased, (void* device, u32 key, u8 channel),
 HOOK(bool, IsKeyDown, (void* device, u32 key, u8 channel),
      sys::address::kControllerIsKeyDown) {
   if (IsHidden(channel)) return false;
-  return original(device, key, channel);
+  const uptr caller = reinterpret_cast<uptr>(__builtin_return_address(0));
+  const bool result = original(device, key, channel);
+  if (result && AnastasiaObserveCloseInput)
+    AnastasiaObserveCloseInput(caller, key, channel, 1, true);
+  return result;
 }
 
 HOOK(bool, IsKeyRepeated, (void* device, u32 key, u8 channel),
@@ -99,7 +108,11 @@ HOOK(u32, GetRepeatedKey, (uptr button, u8 channel),
 HOOK(u32, GetNewButtonsMask, (void* device, u8 channel),
      sys::address::kControllerGetNewButtons) {
   if (IsHidden(channel)) return 0;
-  return original(device, channel);
+  const uptr caller = reinterpret_cast<uptr>(__builtin_return_address(0));
+  const u32 result = original(device, channel);
+  if (result && AnastasiaObserveCloseInput)
+    AnastasiaObserveCloseInput(caller, result, channel, 2, true);
+  return result;
 }
 
 HOOK(u32, GetReleasedButtonsMask, (void* device, u8 channel),
