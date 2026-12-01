@@ -111,10 +111,12 @@ void RegisterSilverBottleCap() {
 #ifdef GAME_ORAS
 // Alpha Sapphire 1.4 DllBag.cro, mapped at 0x006F3000.
 // The original prologues and live Bag process are checked before patching.
-constexpr uptr kBagUse = 0x006FA2BC;
+constexpr uptr kBagUse = 0x006F5B48;
 constexpr uptr kBagClose = 0x006F5A40;
 constexpr uptr kBagPreviewParty = 0x006FB0E0;
 constexpr uptr kBagPreviewTarget = 0x00700080;
+constexpr uptr kBagPreviewPartyAlt = 0x0070286C;
+constexpr uptr kBagCheckImport = 0x006F3428;
 constexpr ScriptId kSilverFieldScript = script::HackScript(90);
 core::Hook<s32(uptr)> silver_bag_hook;
 u8 pending_silver = 0; // 1 waiting for field, 2 script reserved
@@ -131,13 +133,16 @@ bool Readable(uptr address) {
       (info.perm & MEMPERM_READ) != 0;
 }
 
-uptr LiveBag() {
-  if (READ32(sys::address::kGameManager) == 0) return 0;
-  auto& manager = core::ProcessManager::GetInstance();
-  const auto* proc = manager.GetCurrentProcess();
-  if (proc == nullptr) return 0;
-  if (!manager.IsCurrentProcess("N3app3bag4ProcE")) return 0;
-  return reinterpret_cast<uptr>(proc);
+// The Bag may be a child process rather than the reported main process.
+// Validate the specific loaded CRO and its relocated recovery import.
+bool BagModuleReady() {
+  return Readable(kBagCheckImport) &&
+      READ32(kBagCheckImport) == 0xE51FF004 &&
+      READ32(kBagCheckImport + 4) == pokemon::address::kItemRecoverCheck &&
+      Readable(kBagPreviewParty - 4) &&
+      READ32(kBagPreviewParty - 4) == 0xEBFFE0D1 &&
+      Readable(kBagPreviewPartyAlt - 4) &&
+      READ32(kBagPreviewPartyAlt - 4) == 0xEBFFC2EE;
 }
 bool CloseSignature() {
   return Readable(kBagClose) && READ32(kBagClose) == 0xE92D4070 &&
@@ -145,11 +150,12 @@ bool CloseSignature() {
 }
 s32 SilverBagUse(uptr bag);
 bool NativeSilverReady() {
-  const uptr bag = LiveBag();
-  if (!bag || !CloseSignature() || !Readable(kBagUse)) return false;
-  const uptr input = READ32(bag + 8);
-  return input && Readable(input) && READ8(input) == 0 &&
-      READ32(kBagUse) == 0xE51FF004 &&
+  if (!BagModuleReady() || !CloseSignature() || !Readable(kBagUse)) return false;
+  if (READ32(kBagUse) == 0xE92D43F0 && READ32(kBagUse + 4) == 0xE1A06000) {
+    silver_bag_hook.Install(kBagUse, SilverBagUse, /*process=*/1);
+    silver_bag_hook.Enable(true);
+  }
+  return READ32(kBagUse) == 0xE51FF004 &&
       READ32(kBagUse + 4) == reinterpret_cast<uptr>(&SilverBagUse);
 }
 bool SameTarget(const pokemon::CoreData& a, const pokemon::CoreData& b) {
@@ -177,8 +183,10 @@ u32 SilverCount() {
 
 s32 SilverBagUse(uptr bag) {
   const uptr work = READ32(bag + 0x58);
+  const uptr input = READ32(bag + 8);
   if (!work || READ16(work + 0x4c) != 811 || silver_stat != 0 ||
-      pending_silver || !NativeSilverReady() || LiveBag() != bag)
+      pending_silver || !input || !Readable(input) || READ8(input) != 0 ||
+      !NativeSilverReady())
     return silver_bag_hook(bag);
   const auto* selected = reinterpret_cast<savedata::PokemonParam*>(
       READ32(work + 0x58));
@@ -196,7 +204,6 @@ s32 SilverBagUse(uptr bag) {
     pending_silver = 1;
     // Return through the normal Bag fade and resource-release states.
     // The native medicine routine is never called for this request.
-    const uptr input = READ32(bag + 8);
     *reinterpret_cast<volatile u16*>(input + 66) = 0;
     return core::GameFunction<s32(uptr)>::Call(kBagClose, bag);
   }
@@ -288,7 +295,8 @@ void SilverFieldMenu(script::Context& s) {
 bool AnastasiaSilverPreview(const pokemon::CoreData& p, uptr caller) {
 #ifdef GAME_ORAS
   return silver_stat == 0 && pending_silver == 0 &&
-      (caller == kBagPreviewParty || caller == kBagPreviewTarget) &&
+      (caller == kBagPreviewParty || caller == kBagPreviewTarget ||
+       caller == kBagPreviewPartyAlt) &&
       NativeSilverReady() && CanUseGoldenBottleCap(p);
 #else
   (void)p; (void)caller;
@@ -298,11 +306,8 @@ bool AnastasiaSilverPreview(const pokemon::CoreData& p, uptr caller) {
 
 void UpdateHack() {
 #ifdef GAME_ORAS
-  if (LiveBag() && CloseSignature() && Readable(kBagUse) &&
-      READ32(kBagUse) == 0xE92D40F0 && READ32(kBagUse + 4) == 0xE24DD034) {
-    silver_bag_hook.Install(kBagUse, SilverBagUse, /*process=*/1);
-    silver_bag_hook.Enable(true);
-  }
+  // Install lazily from the verified eligibility call, not from a guessed
+  // current-process identity. Other Bag items retain their original path.
   if (!pending_silver) return;
   if (++pending_frames > 600) {
     pending_silver = 0;
@@ -314,8 +319,8 @@ void UpdateHack() {
     field_frames = 0;
     return;
   }
-  auto& handle = core::ProcessManager::GetInstance().GetMainHandle();
-  if (handle.child_ != nullptr || handle.state_ != core::ProcessState::kRunning) {
+  auto* handle = core::ProcessManager::GetInstance().handle_;
+  if (!handle || handle->child_ != nullptr || handle->state_ != core::ProcessState::kRunning) {
     field_frames = 0;
     return;
   }
