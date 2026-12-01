@@ -125,6 +125,9 @@ u32 pending_slot = 0;
 u32 pending_frames = 0;
 u32 field_frames = 0;
 bool pending_menu_close_sent = false;
+u32 bag_closed_frames = 0;
+u8 synthetic_x_phase = 0;
+bool synthetic_x_seen = false;
 pokemon::CoreData pending_core{};
 
 bool Readable(uptr address) {
@@ -213,6 +216,9 @@ s32 SilverBagUse(uptr bag) {
     pending_slot = slot;
     pending_frames = field_frames = 0;
     pending_menu_close_sent = false;
+    bag_closed_frames = 0;
+    synthetic_x_phase = 0;
+    synthetic_x_seen = false;
     pending_silver = 1;
     // Clear both result halfwords as the native cancel/exit path does.
     // Never call the medicine routine, which would consume the item.
@@ -323,65 +329,42 @@ bool AnastasiaSilverPreview(const pokemon::CoreData& p, uptr caller) {
   return false;
 }
 
-// Only these two native FieldMenu close checks are eligible. Both
-// signatures are verified in the patched Alpha Sapphire 1.4 DllField CRO.
-// The second route accepts the game's combined B/X mask.
-bool AnastasiaCloseFieldMenu(uptr caller, u32 key, u8 channel) {
+// One logical X press, exposed across the existing input hooks rather
+// than requiring a particular caller address. Never inject into Sango's
+// custom input channel, the Bag, or the actual IV selection script.
+u32 AnastasiaSyntheticButtons(u8 channel, u32 kind) {
 #ifdef GAME_ORAS
-  constexpr uptr kMenuReturn = 0x007C040C;
-  constexpr uptr kCombinedReturn = 0x007BF724;
-  constexpr uptr kInputImport = 0x006F3310;
-  if (pending_silver != 1 || pending_menu_close_sent || channel != 0)
-    return false;
-  if (!Readable(kInputImport) ||
-      READ32(kInputImport) != 0xE51FF004 ||
-      READ32(kInputImport + 4) != sys::address::kControllerIsKeyPressed)
-    return false;
-  bool valid = false;
-  if (caller == kMenuReturn && key == 0x40 && Readable(caller - 16)) {
-    valid = READ32(caller - 16) == 0xE3A02000 &&
-        READ32(caller - 12) == 0xE3A01040 &&
-        READ32(caller - 4) == 0xEBFCCBC0 &&
-        READ32(caller) == 0xE3500000 &&
-        READ32(caller + 4) == 0x159400B0 &&
-        READ32(caller + 8) == 0x13800001;
-  } else if (caller == kCombinedReturn && key == 0x60 &&
-             Readable(caller - 12)) {
-    valid = READ32(caller - 12) == 0xE3A02000 &&
-        READ32(caller - 8) == 0xE3A01060 &&
-        READ32(caller - 4) == 0xEBFCCEFA && 
-        READ32(caller) == 0xE3500000 &&
-        READ32(caller + 4) == 0xE320F000 &&
-        READ32(caller + 8) == 0x0A00002F;
+  if (pending_silver != 1 || channel == sys::Device::kCustomChannel ||
+      synthetic_x_phase == 0) return 0;
+  const bool active = (kind == 1 && synthetic_x_phase <= 3) ||
+      ((kind == 0 || kind == 2 || kind == 3 || kind == 4) &&
+       synthetic_x_phase <= 2) ||
+      ((kind == 5 || kind == 6) && synthetic_x_phase == 4);
+  if (!active) return 0;
+  if (!synthetic_x_seen) {
+    synthetic_x_seen = true;
+    ui::Log::Print(u"SBC synthetic X read: kind=%u ch=%u", kind,
+                   static_cast<u32>(channel));
   }
-  if (!valid) return false;
-  pending_menu_close_sent = true;
-  ui::Log::Print(u"SBC auto close at %08x", static_cast<u32>(caller));
-  return true;
+  return static_cast<u32>(Key::kX);
 #else
-  (void)caller; (void)key; (void)channel;
-  return false;
+  (void)channel; (void)kind;
+  return 0;
 #endif
 }
 
-// If automatic closure does not trigger, record the genuine manual B/X
-// input used to return to the field. Never alter the real input result.
+// A real B/X press is also a valid manual close. If the player already
+// dismissed the menu during our delay, do not send an extra X afterward.
 void AnastasiaObserveCloseInput(uptr caller, u32 key, u8 channel,
                                 u32 kind, bool pressed) {
 #ifdef GAME_ORAS
   if (pending_silver != 1 || !pressed || (key & 0x60) == 0 ||
-      channel == sys::Device::kCustomChannel) return;
-  static uptr seen[16] = {};
-  static u32 seen_kind[16] = {};
-  static u32 seen_count = 0;
-  for (u32 i = 0; i < seen_count; ++i)
-    if (seen[i] == caller && seen_kind[i] == kind) return;
-  if (seen_count >= SIZE(seen)) return;
-  seen[seen_count] = caller;
-  seen_kind[seen_count++] = kind;
-  ui::Log::Print(u"SBC close k%u LR=%08x mask=%x ch=%u",
-                 kind, static_cast<u32>(caller), key,
-                 static_cast<u32>(channel));
+      channel == sys::Device::kCustomChannel || bag_closed_frames == 0 ||
+      pending_menu_close_sent) return;
+  pending_menu_close_sent = true;
+  synthetic_x_phase = 0;
+  ui::Log::Print(u"SBC manual close k%u LR=%08x", kind,
+                 static_cast<u32>(caller));
 #else
   (void)caller; (void)key; (void)channel; (void)kind; (void)pressed;
 #endif
@@ -392,15 +375,45 @@ void UpdateHack() {
   // Install BEFORE the medicine function is entered. Do not depend on
   // the process manager identifying Bag as the top-level process.
   if (!pending_silver) {
+    synthetic_x_phase = 0;
     NativeSilverReady();
     return;
   }
   if (++pending_frames > 600) {
     ui::Log::Print(u"SBC field transition timed out");
     pending_silver = 0;
+    synthetic_x_phase = 0;
     return;
   }
-  if (pending_silver != 1) return;
+  if (pending_silver != 1) {
+    synthetic_x_phase = 0;
+    return;
+  }
+  // The Bag's module shares the field CRO region. Wait for its verified
+  // signature to disappear, then give the parent X menu time to settle.
+  // Do this BEFORE reserving the script: the overworld process can already
+  // be active while the parent menu is still displayed.
+  if (READ32(sys::address::kGameManager) == 0 || BagModuleReady() ||
+      core::ProcessManager::IsBattleActive()) {
+    synthetic_x_phase = 0;
+    bag_closed_frames = 0;
+    field_frames = 0;
+    return;
+  }
+  ++bag_closed_frames;
+  if (!pending_menu_close_sent) {
+    if (bag_closed_frames < 30) return;
+    pending_menu_close_sent = true;
+    synthetic_x_phase = 1;
+    ui::Log::Print(u"SBC synthetic X press armed");
+    return;
+  }
+  if (synthetic_x_phase != 0) {
+    if (++synthetic_x_phase <= 4) return;
+    synthetic_x_phase = 0;
+    ui::Log::Print(u"SBC synthetic X press complete; read=%u",
+                   static_cast<u32>(synthetic_x_seen));
+  }
   if (READ32(sys::address::kGameManager) == 0 ||
       !core::ProcessManager::IsOverworldActive()) {
     field_frames = 0;
