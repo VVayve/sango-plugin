@@ -977,6 +977,7 @@ s32 DebugChooseLevel(script::Context& s) {
 
 void ZinniaDebug(script::Context& s) {
   s32 species = -1, level = -1;
+  ShinyRoll shiny_roll = ShinyRoll::kNotShiny;
   {
     script::Conversation talk(s);
     static const c16* const actions[] = {u"Spawn Item", u"Pokemon Encounter", u"Cancel"};
@@ -990,6 +991,14 @@ void ZinniaDebug(script::Context& s) {
     if (species < 1 || species > 721) return;
     level = DebugChooseLevel(s);
     if (level < 1 || level > 100) return;
+    static const c16* const shiny_options[] = {
+      u"Normal", u"Shiny", u"Random", u"Cancel"
+    };
+    const s32 shiny_choice = DebugChoice(s, u"Should this Pokemon be shiny?",
+                                          shiny_options, SIZE(shiny_options));
+    if (shiny_choice < 0 || shiny_choice >= 3) return;
+    if (shiny_choice == 1) shiny_roll = ShinyRoll::kShiny;
+    else if (shiny_choice == 2) shiny_roll = ShinyRoll::kRandom;
     if (!DebugConfirm(s, u"Start the wild encounter now?")) return;
   } // End conversation before the battle, including the loss path.
   // Anastasia 1.4 relocates DllField's static table from file 0xF1B20
@@ -1014,7 +1023,7 @@ void ZinniaDebug(script::Context& s) {
     return;
   }
   s.WildBattle(static_cast<SpeciesId>(species), static_cast<u8>(level),
-               FormId::kNormal, row);
+               FormId::kNormal, row, shiny_roll);
 }
 } // namespace
 
