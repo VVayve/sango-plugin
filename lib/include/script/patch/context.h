@@ -519,13 +519,17 @@ public:
    * @return The result of the battle.
    */
   BattleResult WildBattle(SpeciesId species, u8 level,
-                          FormId form = FormId::kNormal) {
-    if (pokemon::address::kStaticEncounterTable == 0 ||
+                          FormId form = FormId::kNormal,
+                          overworld::StaticEncounter* borrowed_row = nullptr) {
+    if ((borrowed_row == nullptr && pokemon::address::kStaticEncounterTable == 0) ||
         natives_.CallWildBattle == nullptr) {
       ui::Log::Print(u"script: no wild battle in this game");
       return BattleResult::kNotStarted;
     }
-    auto& row = overworld::StaticEncounter::GetInstance(kLentEncounter);
+    // A ROM hack may relocate the encounter table. Only callers that have
+    // verified the live row should supply this override.
+    auto& row = borrowed_row != nullptr ? *borrowed_row :
+        overworld::StaticEncounter::GetInstance(kLentEncounter);
     const overworld::StaticEncounter backup = row;
     row.species = species;
     row.form = form;
