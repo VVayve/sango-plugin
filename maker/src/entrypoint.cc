@@ -113,10 +113,11 @@ void RegisterSilverBottleCap() {
 // The original prologues and live Bag process are checked before patching.
 constexpr uptr kBagUse = 0x006F5B48;
 constexpr uptr kBagClose = 0x006F5A40;
-constexpr uptr kBagPreviewParty = 0x006FB0E0;
-constexpr uptr kBagPreviewTarget = 0x00700080;
-constexpr uptr kBagPreviewPartyAlt = 0x0070286C;
+// Observed directly in Test 12.2, confirmed against the 1.4 CRO.
+constexpr uptr kBagCheckReturn = 0x006F5B70;
+constexpr uptr kBagRecoverReturn = 0x006F5DF8;
 constexpr uptr kBagCheckImport = 0x006F3428;
+constexpr uptr kBagRecoverImport = 0x006F3450;
 constexpr ScriptId kSilverFieldScript = script::HackScript(90);
 core::Hook<s32(uptr)> silver_bag_hook;
 u8 pending_silver = 0; // 1 waiting for field, 2 script reserved
@@ -139,10 +140,14 @@ bool BagModuleReady() {
   return Readable(kBagCheckImport) &&
       READ32(kBagCheckImport) == 0xE51FF004 &&
       READ32(kBagCheckImport + 4) == pokemon::address::kItemRecoverCheck &&
-      Readable(kBagPreviewParty - 4) &&
-      READ32(kBagPreviewParty - 4) == 0xEBFFE0D1 &&
-      Readable(kBagPreviewPartyAlt - 4) &&
-      READ32(kBagPreviewPartyAlt - 4) == 0xEBFFC2EE;
+      Readable(kBagRecoverImport) &&
+      READ32(kBagRecoverImport) == 0xE51FF004 &&
+      READ32(kBagRecoverImport + 4) == pokemon::address::kItemRecover &&
+      Readable(kBagCheckReturn - 4) &&
+      READ32(kBagCheckReturn - 4) == 0xEBFFF62D &&
+      READ32(kBagCheckReturn) == 0xE3500000 &&
+      Readable(kBagRecoverReturn - 4) &&
+      READ32(kBagRecoverReturn - 4) == 0xEBFFF595;
 }
 bool CloseSignature() {
   return Readable(kBagClose) && READ32(kBagClose) == 0xE92D4070 &&
@@ -154,6 +159,7 @@ bool NativeSilverReady() {
   if (READ32(kBagUse) == 0xE92D43F0 && READ32(kBagUse + 4) == 0xE1A06000) {
     silver_bag_hook.Install(kBagUse, SilverBagUse, /*process=*/1);
     silver_bag_hook.Enable(true);
+    ui::Log::Print(u"SBC native handler installed");
   }
   return READ32(kBagUse) == 0xE51FF004 &&
       READ32(kBagUse + 4) == reinterpret_cast<uptr>(&SilverBagUse);
@@ -183,11 +189,15 @@ u32 SilverCount() {
 
 s32 SilverBagUse(uptr bag) {
   const uptr work = READ32(bag + 0x58);
-  const uptr input = READ32(bag + 8);
-  if (!work || READ16(work + 0x4c) != 811 || silver_stat != 0 ||
-      pending_silver || !input || !Readable(input) || READ8(input) != 0 ||
-      !NativeSilverReady())
+  if (!work || !Readable(work) || READ16(work + 0x4c) != 811)
     return silver_bag_hook(bag);
+  const uptr input = READ32(bag + 8);
+  if (silver_stat != 0 || pending_silver) return silver_bag_hook(bag);
+  if (!input || !Readable(input) || READ8(input) != 0 || !NativeSilverReady()) {
+    ui::Log::Print(u"SBC native handler: unsupported Bag context");
+    return silver_bag_hook(bag);
+  }
+  ui::Log::Print(u"SBC native handler: selected target");
   const auto* selected = reinterpret_cast<savedata::PokemonParam*>(
       READ32(work + 0x58));
   // The Bag works with party PokemonParam pointers. Refuse unidentified
@@ -202,12 +212,15 @@ s32 SilverBagUse(uptr bag) {
     pending_slot = slot;
     pending_frames = field_frames = 0;
     pending_silver = 1;
-    // Return through the normal Bag fade and resource-release states.
-    // The native medicine routine is never called for this request.
+    // Clear both result halfwords as the native cancel/exit path does.
+    // Never call the medicine routine, which would consume the item.
+    *reinterpret_cast<volatile u16*>(input + 64) = 0;
     *reinterpret_cast<volatile u16*>(input + 66) = 0;
+    ui::Log::Print(u"SBC closing Bag; target slot %u", slot);
     return core::GameFunction<s32(uptr)>::Call(kBagClose, bag);
   }
-  // With no preselected legacy stat, the actual recover check refuses use.
+  // Do not guess at targets or allow native recovery with no selected stat.
+  ui::Log::Print(u"SBC target not matched or no imperfect IV/cap");
   return silver_bag_hook(bag);
 }
 
@@ -216,6 +229,7 @@ void SilverTalk(script::Context& s, const c16* text) {
 }
 void SilverFieldMenu(script::Context& s) {
   if (pending_silver != 2) return;
+  ui::Log::Print(u"SBC field script started");
   const u32 slot = pending_slot;
   const auto before = pending_core;
   pending_silver = 0;
@@ -291,25 +305,32 @@ void SilverFieldMenu(script::Context& s) {
 #endif
  } // namespace
 
-// Preview only, not the actual medicine-effect call.
+// If the frame hook did not run during Bag startup, the observed actual
+// check can install the handler for the NEXT attempt. Never turn this
+// check into success: the current call is already inside native recovery.
 bool AnastasiaSilverPreview(const pokemon::CoreData& p, uptr caller) {
+  (void)p;
 #ifdef GAME_ORAS
-  return silver_stat == 0 && pending_silver == 0 &&
-      (caller == kBagPreviewParty || caller == kBagPreviewTarget ||
-       caller == kBagPreviewPartyAlt) &&
-      NativeSilverReady() && CanUseGoldenBottleCap(p);
+  if (caller == kBagCheckReturn && silver_stat == 0 && !pending_silver) {
+    const bool ready = NativeSilverReady();
+    ui::Log::Print(u"SBC observed check; handler ready=%u", static_cast<u32>(ready));
+  }
 #else
-  (void)p; (void)caller;
-  return false;
+  (void)caller;
 #endif
+  return false;
 }
 
 void UpdateHack() {
 #ifdef GAME_ORAS
-  // Install lazily from the verified eligibility call, not from a guessed
-  // current-process identity. Other Bag items retain their original path.
-  if (!pending_silver) return;
+  // Install BEFORE the medicine function is entered. Do not depend on
+  // the process manager identifying Bag as the top-level process.
+  if (!pending_silver) {
+    NativeSilverReady();
+    return;
+  }
   if (++pending_frames > 600) {
+    ui::Log::Print(u"SBC field transition timed out");
     pending_silver = 0;
     return;
   }
@@ -330,7 +351,10 @@ void UpdateHack() {
     return;
   }
   if (++field_frames < 15) return;
-  if (engine->ReserveScript(kSilverFieldScript)) pending_silver = 2;
+  if (engine->ReserveScript(kSilverFieldScript)) {
+    pending_silver = 2;
+    ui::Log::Print(u"SBC field script reserved");
+  }
 #endif
 }
 
