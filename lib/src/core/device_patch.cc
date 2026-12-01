@@ -27,6 +27,9 @@
 #include "system/native/device.h"
 #include "system/address.h"
 
+// Optional product-specific input handling; absent in standard Sango.
+__attribute__((weak)) bool AnastasiaCloseFieldMenu(uptr caller, u32 key, u8 channel);
+
 namespace core {
 namespace {
 
@@ -41,6 +44,8 @@ bool IsHidden(u8 channel) {
 HOOK(bool, IsKeyPressed, (void* device, u32 key, u8 channel),
      sys::address::kControllerIsKeyPressed) {
   if (IsHidden(channel)) return false;
+  if (AnastasiaCloseFieldMenu &&
+      AnastasiaCloseFieldMenu(reinterpret_cast<uptr>(__builtin_return_address(0)), key, channel)) return true;
   return original(device, key, channel);
 }
 
