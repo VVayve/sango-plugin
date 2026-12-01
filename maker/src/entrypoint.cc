@@ -32,6 +32,14 @@
 #include "overworld/address.h"
 #include "battle/patch/item_extension.h"
 #include "pokemon/native/core_data.h"
+#include "core/hook.h"
+#include "core/native/process_manager.h"
+#include "savedata/native/pokemon_team.h"
+#include "savedata/native/item_manager.h"
+#include "script/native/engine.h"
+#include "script/patch/native_script.h"
+#include "ui/log.h"
+
 
 namespace {
 constexpr ItemId kGoldenBottleCap = static_cast<ItemId>(810);
@@ -95,18 +103,238 @@ const c16* UseSilverBottleCap(pokemon::CoreData& p) {
 void RegisterSilverBottleCap() {
   battle::ItemExtension::AddItem({
       kSilverBottleCap, u"Silver Bottle Cap",
-      u"Maximizes one IV. Select a stat in\nSango before using it on a Pokemon.",
+      u"Maximizes one selected IV of a\nPokemon.",
       ItemId::kHeartScale, nullptr, nullptr, 0,
       CanUseSilverBottleCap, UseSilverBottleCap, nullptr, false});
 }
-} // namespace
+
+#ifdef GAME_ORAS
+// Alpha Sapphire 1.4 DllBag.cro, mapped at 0x006F3000.
+// The original prologues and live Bag process are checked before patching.
+constexpr uptr kBagUse = 0x006FA2BC;
+constexpr uptr kBagClose = 0x006F5A40;
+constexpr uptr kBagPreviewParty = 0x006FB0E0;
+constexpr uptr kBagPreviewTarget = 0x00700080;
+constexpr ScriptId kSilverFieldScript = script::HackScript(90);
+core::Hook<s32(uptr)> silver_bag_hook;
+u8 pending_silver = 0; // 1 waiting for field, 2 script reserved
+u32 pending_slot = 0;
+u32 pending_frames = 0;
+u32 field_frames = 0;
+pokemon::CoreData pending_core{};
+
+bool Readable(uptr address) {
+  if (address == 0) return false;
+  MemInfo info;
+  PageInfo page;
+  return R_SUCCEEDED(svcQueryMemory(&info, &page, address)) &&
+      (info.perm & MEMPERM_READ) != 0;
+}
+
+uptr LiveBag() {
+  if (READ32(sys::address::kGameManager) == 0) return 0;
+  auto& manager = core::ProcessManager::GetInstance();
+  const auto* proc = manager.GetCurrentProcess();
+  if (proc == nullptr) return 0;
+  if (!manager.IsCurrentProcess("N3app3bag4ProcE")) return 0;
+  return reinterpret_cast<uptr>(proc);
+}
+bool CloseSignature() {
+  return Readable(kBagClose) && READ32(kBagClose) == 0xE92D4070 &&
+      READ32(kBagClose + 4) == 0xE1A04000;
+}
+s32 SilverBagUse(uptr bag);
+bool NativeSilverReady() {
+  const uptr bag = LiveBag();
+  if (!bag || !CloseSignature() || !Readable(kBagUse)) return false;
+  const uptr input = READ32(bag + 8);
+  return input && Readable(input) && READ8(input) == 0 &&
+      READ32(kBagUse) == 0xE51FF004 &&
+      READ32(kBagUse + 4) == reinterpret_cast<uptr>(&SilverBagUse);
+}
+bool SameTarget(const pokemon::CoreData& a, const pokemon::CoreData& b) {
+  return a.encryption_key == b.encryption_key && a.id == b.id &&
+      a.shiny_id == b.shiny_id && a.species == b.species &&
+      a.iv_flags == b.iv_flags;
+}
+u32 SilverIV(const pokemon::CoreData& p, u32 stat) {
+  switch (stat) {
+    case 0: return p.iv_hp;
+    case 1: return p.iv_attack;
+    case 2: return p.iv_defense;
+    case 3: return p.iv_special_attack;
+    case 4: return p.iv_special_defense;
+    case 5: return p.iv_speed;
+    default: return 31;
+  }
+}
+u32 SilverCount() {
+  u32 count = 0;
+  for (const auto& item : savedata::ItemManager::GetInstance().items)
+    if (item.id == kSilverBottleCap) count += item.count;
+  return count;
+}
+
+s32 SilverBagUse(uptr bag) {
+  const uptr work = READ32(bag + 0x58);
+  if (!work || READ16(work + 0x4c) != 811 || silver_stat != 0 ||
+      pending_silver || !NativeSilverReady() || LiveBag() != bag)
+    return silver_bag_hook(bag);
+  const auto* selected = reinterpret_cast<savedata::PokemonParam*>(
+      READ32(work + 0x58));
+  // The Bag works with party PokemonParam pointers. Refuse unidentified
+  // targets instead of using a stale pointer after the Bag closes.
+  auto& team = savedata::PokemonTeam::GetInstance();
+  for (u32 slot = 0; slot < 6; ++slot) {
+    auto* target = team.Get(slot);
+    if (!target || target != selected || !target->core) continue;
+    const auto before = pokemon::ReadPokemon(*target->core);
+    if (!CanUseGoldenBottleCap(before) || SilverCount() == 0) break;
+    pending_core = before;
+    pending_slot = slot;
+    pending_frames = field_frames = 0;
+    pending_silver = 1;
+    // Return through the normal Bag fade and resource-release states.
+    // The native medicine routine is never called for this request.
+    const uptr input = READ32(bag + 8);
+    *reinterpret_cast<volatile u16*>(input + 66) = 0;
+    return core::GameFunction<s32(uptr)>::Call(kBagClose, bag);
+  }
+  // With no preselected legacy stat, the actual recover check refuses use.
+  return silver_bag_hook(bag);
+}
+
+void SilverTalk(script::Context& s, const c16* text) {
+  s.Talk(text, script::WindowType::kSystem, script::kPlayerObject);
+}
+void SilverFieldMenu(script::Context& s) {
+  if (pending_silver != 2) return;
+  const u32 slot = pending_slot;
+  const auto before = pending_core;
+  pending_silver = 0;
+  auto* target = savedata::PokemonTeam::GetInstance().Get(slot);
+  if (!target || !target->core ||
+      !SameTarget(before, pokemon::ReadPokemon(*target->core)) ||
+      !CanUseGoldenBottleCap(before) || !s.HasItem(kSilverBottleCap)) {
+    SilverTalk(s, u"The Silver Bottle Cap could not be used.");
+    return;
+  }
+  static const c16* const names[] = {
+      u"HP", u"Attack", u"Defense", u"Sp. Atk", u"Sp. Def", u"Speed"
+  };
+  c16 labels[6][24] = {};
+  const c16* choices[7] = {};
+  for (u32 i = 0; i < 6; ++i) {
+    const u32 iv = SilverIV(before, i);
+    u32 n = 0;
+    for (const c16* ch = names[i]; *ch; ++ch) labels[i][n++] = *ch;
+    labels[i][n++] = u' ';
+    labels[i][n++] = u'(';
+    if (iv >= 10) labels[i][n++] = static_cast<c16>(u'0' + iv / 10);
+    labels[i][n++] = static_cast<c16>(u'0' + iv % 10);
+    labels[i][n++] = u'/';
+    labels[i][n++] = u'3';
+    labels[i][n++] = u'1';
+    labels[i][n++] = u')';
+    choices[i] = labels[i];
+  }
+  choices[6] = u"Cancel";
+  SilverTalk(s, u"Which IV should I maximize?");
+  s.Wait(15);
+  const s32 choice = s.Choose(choices, 7, true);
+  if (choice < 0 || choice >= 6) return;
+  const u32 stat = static_cast<u32>(choice);
+  if (SilverIV(before, stat) == 31) {
+    SilverTalk(s, u"That IV is already perfect. Keep your cap!");
+    return;
+  }
+  s.ShowMessage(u"Use one Silver Bottle Cap on this stat?",
+                script::WindowType::kSystem, script::kPlayerObject);
+  const bool confirmed = s.AskYesNo(false);
+  s.CloseMessage();
+  if (!confirmed) return;
+  target = savedata::PokemonTeam::GetInstance().Get(slot);
+  if (!target || !target->core ||
+      !SameTarget(before, pokemon::ReadPokemon(*target->core))) {
+    SilverTalk(s, u"The Pokemon has changed. Please try again.");
+    return;
+  }
+  const u32 count = s.CountItem(kSilverBottleCap);
+  if (!count) return;
+  s.TakeItem(kSilverBottleCap, 1);
+  const u32 remaining = s.CountItem(kSilverBottleCap);
+  if (remaining != count - 1) {
+    if (remaining < count) s.GiveItem(kSilverBottleCap, count - remaining);
+    SilverTalk(s, u"I could not use the cap. Check your Bag.");
+    return;
+  }
+  {
+    pokemon::EditPokemon edit(*target);
+    switch (stat) {
+      case 0: edit->iv_hp = 31; break;
+      case 1: edit->iv_attack = 31; break;
+      case 2: edit->iv_defense = 31; break;
+      case 3: edit->iv_special_attack = 31; break;
+      case 4: edit->iv_special_defense = 31; break;
+      case 5: edit->iv_speed = 31; break;
+    }
+  }
+  SilverTalk(s, u"All done! That IV is now 31.");
+}
+#endif
+ } // namespace
+
+// Preview only, not the actual medicine-effect call.
+bool AnastasiaSilverPreview(const pokemon::CoreData& p, uptr caller) {
+#ifdef GAME_ORAS
+  return silver_stat == 0 && pending_silver == 0 &&
+      (caller == kBagPreviewParty || caller == kBagPreviewTarget) &&
+      NativeSilverReady() && CanUseGoldenBottleCap(p);
+#else
+  (void)p; (void)caller;
+  return false;
+#endif
+}
+
+void UpdateHack() {
+#ifdef GAME_ORAS
+  if (LiveBag() && CloseSignature() && Readable(kBagUse) &&
+      READ32(kBagUse) == 0xE92D40F0 && READ32(kBagUse + 4) == 0xE24DD034) {
+    silver_bag_hook.Install(kBagUse, SilverBagUse, /*process=*/1);
+    silver_bag_hook.Enable(true);
+  }
+  if (!pending_silver) return;
+  if (++pending_frames > 600) {
+    pending_silver = 0;
+    return;
+  }
+  if (pending_silver != 1) return;
+  if (READ32(sys::address::kGameManager) == 0 ||
+      !core::ProcessManager::IsOverworldActive()) {
+    field_frames = 0;
+    return;
+  }
+  auto& handle = core::ProcessManager::GetInstance().GetMainHandle();
+  if (handle.child_ != nullptr || handle.state_ != core::ProcessState::kRunning) {
+    field_frames = 0;
+    return;
+  }
+  auto* engine = script::Engine::GetInstance();
+  if (!engine || engine->IsScriptRunning()) {
+    field_frames = 0;
+    return;
+  }
+  if (++field_frames < 15) return;
+  if (engine->ReserveScript(kSilverFieldScript)) pending_silver = 2;
+#endif
+}
 
 void LoadHackMenu(ui::MainApplication& app, void* args) {
   app.AddSection("Anastasia")
-     .Add("Silver Bottle Cap stat", silver_stat)
+     .Add("Silver Cap legacy stat", silver_stat)
      .WithArray(kSilverStats, SIZE(kSilverStats))
-     .WithDescription("Choose one IV before Bag use. None disarms the cap. "
-                      "A successful use resets the selection to None.");
+     .WithDescription("None uses the native menu. Other choices use the legacy "
+                      "single-use stat selection.");
   ui::LoadTopPage(app, args);
 }
 
@@ -1030,6 +1258,9 @@ void ZinniaDebug(script::Context& s) {
 void SetUpHack() {
   RegisterGoldenBottleCap();
   RegisterSilverBottleCap();
+#ifdef GAME_ORAS
+  script::NativeScript::Register(kSilverFieldScript, SilverFieldMenu);
+#endif
   script::NativeScript::Register(kZinniaDebugScript, ZinniaDebug);
   // The files are read again when they change on the SD card. The player can
   // turn it off on the page Sango Maker.
