@@ -28,7 +28,7 @@
 #include "system/address.h"
 
 // Optional product-specific input handling; absent in standard Sango.
-__attribute__((weak)) bool AnastasiaCloseFieldMenu(uptr caller, u32 key, u8 channel);
+__attribute__((weak)) u32 AnastasiaSyntheticButtons(u8 channel, u32 kind);
 // Read-only trace of actual input results, enabled only by the product.
 __attribute__((weak)) void AnastasiaObserveCloseInput(uptr caller, u32 key, u8 channel, u32 kind, bool pressed);
 
@@ -47,7 +47,7 @@ HOOK(bool, IsKeyPressed, (void* device, u32 key, u8 channel),
      sys::address::kControllerIsKeyPressed) {
   if (IsHidden(channel)) return false;
   const uptr caller = reinterpret_cast<uptr>(__builtin_return_address(0));
-  if (AnastasiaCloseFieldMenu && AnastasiaCloseFieldMenu(caller, key, channel)) return true;
+  if (AnastasiaSyntheticButtons && (AnastasiaSyntheticButtons(channel, 0) & key)) return true;
   const bool result = original(device, key, channel);
   if (result && AnastasiaObserveCloseInput)
     AnastasiaObserveCloseInput(caller, key, channel, 0, true);
@@ -57,6 +57,7 @@ HOOK(bool, IsKeyPressed, (void* device, u32 key, u8 channel),
 HOOK(bool, IsKeyReleased, (void* device, u32 key, u8 channel),
      sys::address::kControllerIsKeyReleased) {
   if (IsHidden(channel)) return false;
+  if (AnastasiaSyntheticButtons && (AnastasiaSyntheticButtons(channel, 5) & key)) return true;
   return original(device, key, channel);
 }
 
@@ -64,6 +65,7 @@ HOOK(bool, IsKeyDown, (void* device, u32 key, u8 channel),
      sys::address::kControllerIsKeyDown) {
   if (IsHidden(channel)) return false;
   const uptr caller = reinterpret_cast<uptr>(__builtin_return_address(0));
+  if (AnastasiaSyntheticButtons && (AnastasiaSyntheticButtons(channel, 1) & key)) return true;
   const bool result = original(device, key, channel);
   if (result && AnastasiaObserveCloseInput)
     AnastasiaObserveCloseInput(caller, key, channel, 1, true);
@@ -73,6 +75,7 @@ HOOK(bool, IsKeyDown, (void* device, u32 key, u8 channel),
 HOOK(bool, IsKeyRepeated, (void* device, u32 key, u8 channel),
      sys::address::kControllerIsKeyRepeated) {
   if (IsHidden(channel)) return false;
+  if (AnastasiaSyntheticButtons && (AnastasiaSyntheticButtons(channel, 3) & key)) return true;
   return original(device, key, channel);
 }
 
@@ -97,7 +100,8 @@ HOOK(bool, IsTouchReleased, (void* touch, u8 channel),
 HOOK(u32, GetRepeatedKey, (uptr button, u8 channel),
      sys::address::kControllerGetRepeatedKey) {
   if (IsHidden(channel)) return 0;
-  return original(button, channel);
+  const u32 real = original(button, channel);
+  return real | (AnastasiaSyntheticButtons ? AnastasiaSyntheticButtons(channel, 4) : 0);
 }
 
 #ifdef GAME_ORAS
@@ -112,13 +116,14 @@ HOOK(u32, GetNewButtonsMask, (void* device, u8 channel),
   const u32 result = original(device, channel);
   if (result && AnastasiaObserveCloseInput)
     AnastasiaObserveCloseInput(caller, result, channel, 2, true);
-  return result;
+  return result | (AnastasiaSyntheticButtons ? AnastasiaSyntheticButtons(channel, 2) : 0);
 }
 
 HOOK(u32, GetReleasedButtonsMask, (void* device, u8 channel),
      sys::address::kControllerGetReleasedButtons) {
   if (IsHidden(channel)) return 0;
-  return original(device, channel);
+  const u32 real = original(device, channel);
+  return real | (AnastasiaSyntheticButtons ? AnastasiaSyntheticButtons(channel, 6) : 0);
 }
 
 HOOK(bool, IsDPadHold, (void* device, u32 mask), sys::address::kDpadIsDown) {
