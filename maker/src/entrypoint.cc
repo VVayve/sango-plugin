@@ -323,33 +323,67 @@ bool AnastasiaSilverPreview(const pokemon::CoreData& p, uptr caller) {
   return false;
 }
 
-// Synthesize exactly one X press at the verified native FieldMenu close
-// check. No global input injection; the Bag cannot execute this caller.
-// In the shipped AS 1.4 DllField CRO (base 006F3000), this call is followed
-// by setting request bit zero, which starts its normal transition.
+// Only these two native FieldMenu close checks are eligible. Both
+// signatures are verified in the patched Alpha Sapphire 1.4 DllField CRO.
+// The second route accepts the game's combined B/X mask.
 bool AnastasiaCloseFieldMenu(uptr caller, u32 key, u8 channel) {
 #ifdef GAME_ORAS
   constexpr uptr kMenuReturn = 0x007C040C;
+  constexpr uptr kCombinedReturn = 0x007BF724;
   constexpr uptr kInputImport = 0x006F3310;
-  if (pending_silver != 1 || pending_menu_close_sent ||
-      caller != kMenuReturn || key != static_cast<u32>(Key::kX) ||
-      channel != 0) return false;
-  if (!Readable(kMenuReturn - 16) || !Readable(kInputImport) ||
-      READ32(kMenuReturn - 16) != 0xE3A02000 ||
-      READ32(kMenuReturn - 12) != 0xE3A01040 ||
-      READ32(kMenuReturn - 4) != 0xEBFCCBC0 ||
-      READ32(kMenuReturn) != 0xE3500000 ||
-      READ32(kMenuReturn + 4) != 0x159400B0 ||
-      READ32(kMenuReturn + 8) != 0x13800001 ||
+  if (pending_silver != 1 || pending_menu_close_sent || channel != 0)
+    return false;
+  if (!Readable(kInputImport) ||
       READ32(kInputImport) != 0xE51FF004 ||
-      READ32(kInputImport + 4) != sys::address::kControllerIsKeyPressed ||
-      BagModuleReady()) return false;
+      READ32(kInputImport + 4) != sys::address::kControllerIsKeyPressed)
+    return false;
+  bool valid = false;
+  if (caller == kMenuReturn && key == 0x40 && Readable(caller - 16)) {
+    valid = READ32(caller - 16) == 0xE3A02000 &&
+        READ32(caller - 12) == 0xE3A01040 &&
+        READ32(caller - 4) == 0xEBFCCBC0 &&
+        READ32(caller) == 0xE3500000 &&
+        READ32(caller + 4) == 0x159400B0 &&
+        READ32(caller + 8) == 0x13800001;
+  } else if (caller == kCombinedReturn && key == 0x60 &&
+             Readable(caller - 12)) {
+    valid = READ32(caller - 12) == 0xE3A02000 &&
+        READ32(caller - 8) == 0xE3A01060 &&
+        READ32(caller - 4) == 0xEBFCCEFA && 
+        READ32(caller) == 0xE3500000 &&
+        READ32(caller + 4) == 0xE320F000 &&
+        READ32(caller + 8) == 0x0A00002F;
+  }
+  if (!valid) return false;
   pending_menu_close_sent = true;
-  ui::Log::Print(u"SBC automatic X menu close requested");
+  ui::Log::Print(u"SBC auto close at %08x", static_cast<u32>(caller));
   return true;
 #else
   (void)caller; (void)key; (void)channel;
   return false;
+#endif
+}
+
+// If automatic closure does not trigger, record the genuine manual B/X
+// input used to return to the field. Never alter the real input result.
+void AnastasiaObserveCloseInput(uptr caller, u32 key, u8 channel,
+                                u32 kind, bool pressed) {
+#ifdef GAME_ORAS
+  if (pending_silver != 1 || !pressed || (key & 0x60) == 0 ||
+      channel == sys::Device::kCustomChannel) return;
+  static uptr seen[16] = {};
+  static u32 seen_kind[16] = {};
+  static u32 seen_count = 0;
+  for (u32 i = 0; i < seen_count; ++i)
+    if (seen[i] == caller && seen_kind[i] == kind) return;
+  if (seen_count >= SIZE(seen)) return;
+  seen[seen_count] = caller;
+  seen_kind[seen_count++] = kind;
+  ui::Log::Print(u"SBC close k%u LR=%08x mask=%x ch=%u",
+                 kind, static_cast<u32>(caller), key,
+                 static_cast<u32>(channel));
+#else
+  (void)caller; (void)key; (void)channel; (void)kind; (void)pressed;
 #endif
 }
 
