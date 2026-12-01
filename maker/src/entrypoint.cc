@@ -29,6 +29,7 @@
 
 #include "sango.h"
 #include "core/data_files.h"
+#include "overworld/address.h"
 #include "battle/patch/item_extension.h"
 #include "pokemon/native/core_data.h"
 
@@ -991,7 +992,29 @@ void ZinniaDebug(script::Context& s) {
     if (level < 1 || level > 100) return;
     if (!DebugConfirm(s, u"Start the wild encounter now?")) return;
   } // End conversation before the battle, including the loss path.
-  s.WildBattle(static_cast<SpeciesId>(species), static_cast<u8>(level));
+  // Anastasia 1.4 relocates DllField's static table from file 0xF1B20
+  // to 0x10E9B8 (internal relocation at 0x1223B4).
+  // The actual CallStaticEncounter function loads the table pointer from
+  // its relocated literal at 0x77D1F0. Use that pointer, not the old table.
+  constexpr uptr kTableLiteral = overworld::address::kCallStaticEncounter + 0x12C;
+  constexpr uptr kExpectedTable = pokemon::address::kStaticEncounterTable + 0x1CE98;
+  const uptr table = *reinterpret_cast<const volatile uptr*>(kTableLiteral);
+  if (table != kExpectedTable) {
+    ui::Log::Print(u"Debug encounter: unexpected table %x (expected %x)",
+                   static_cast<u32>(table), static_cast<u32>(kExpectedTable));
+    s.Talk(u"Debug encounter table mismatch. No battle started.");
+    return;
+  }
+  auto* row = reinterpret_cast<overworld::StaticEncounter*>(table) +
+      static_cast<u32>(overworld::StaticEncounterId::kWurmple);
+  if (row->species != SpeciesId::kWurmple || row->level != 3 ||
+      row->form != FormId::kNormal) {
+    ui::Log::Print(u"Debug encounter: borrowed row mismatch");
+    s.Talk(u"Debug encounter slot mismatch. No battle started.");
+    return;
+  }
+  s.WildBattle(static_cast<SpeciesId>(species), static_cast<u8>(level),
+               FormId::kNormal, row);
 }
 } // namespace
 
