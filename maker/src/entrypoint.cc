@@ -124,6 +124,7 @@ u8 pending_silver = 0; // 1 waiting for field, 2 script reserved
 u32 pending_slot = 0;
 u32 pending_frames = 0;
 u32 field_frames = 0;
+bool pending_menu_close_sent = false;
 pokemon::CoreData pending_core{};
 
 bool Readable(uptr address) {
@@ -211,6 +212,7 @@ s32 SilverBagUse(uptr bag) {
     pending_core = before;
     pending_slot = slot;
     pending_frames = field_frames = 0;
+    pending_menu_close_sent = false;
     pending_silver = 1;
     // Clear both result halfwords as the native cancel/exit path does.
     // Never call the medicine routine, which would consume the item.
@@ -319,6 +321,36 @@ bool AnastasiaSilverPreview(const pokemon::CoreData& p, uptr caller) {
   (void)caller;
 #endif
   return false;
+}
+
+// Synthesize exactly one X press at the verified native FieldMenu close
+// check. No global input injection; the Bag cannot execute this caller.
+// In the shipped AS 1.4 DllField CRO (base 006F3000), this call is followed
+// by setting request bit zero, which starts its normal transition.
+bool AnastasiaCloseFieldMenu(uptr caller, u32 key, u8 channel) {
+#ifdef GAME_ORAS
+  constexpr uptr kMenuReturn = 0x007C040C;
+  constexpr uptr kInputImport = 0x006F3310;
+  if (pending_silver != 1 || pending_menu_close_sent ||
+      caller != kMenuReturn || key != static_cast<u32>(Key::kX) ||
+      channel != 0) return false;
+  if (!Readable(kMenuReturn - 16) || !Readable(kInputImport) ||
+      READ32(kMenuReturn - 16) != 0xE3A02000 ||
+      READ32(kMenuReturn - 12) != 0xE3A01040 ||
+      READ32(kMenuReturn - 4) != 0xEBFCCBC0 ||
+      READ32(kMenuReturn) != 0xE3500000 ||
+      READ32(kMenuReturn + 4) != 0x159400B0 ||
+      READ32(kMenuReturn + 8) != 0x13800001 ||
+      READ32(kInputImport) != 0xE51FF004 ||
+      READ32(kInputImport + 4) != sys::address::kControllerIsKeyPressed ||
+      BagModuleReady()) return false;
+  pending_menu_close_sent = true;
+  ui::Log::Print(u"SBC automatic X menu close requested");
+  return true;
+#else
+  (void)caller; (void)key; (void)channel;
+  return false;
+#endif
 }
 
 void UpdateHack() {
