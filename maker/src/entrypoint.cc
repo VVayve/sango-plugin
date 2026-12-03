@@ -36,6 +36,13 @@
 #include "pokemon/native/species_data.h"
 #include "pokemon/native/ability_slot.h"
 #include "pokemon/native/evolution_data.h"
+#include "savedata/native/misc.h"
+#include "savedata/native/event_table.h"
+#include "savedata/native/repel.h"
+#include "savedata/patch/hack_save.h"
+#include "pokemon/patch/shiny.h"
+#include "battle/patch/item_medicine.h"
+#include "pokemon/native/shop_data.h"
 #include "core/hook.h"
 #include "core/native/process_manager.h"
 #include "savedata/native/pokemon_team.h"
@@ -101,6 +108,39 @@ constexpr ItemId kBondCrystal = static_cast<ItemId>(823);
 constexpr ItemId kEvolutionPrism = static_cast<ItemId>(824);
 constexpr ItemId kFormCrystal = static_cast<ItemId>(825);
 constexpr ItemId kShimmeringCrystal = static_cast<ItemId>(826);
+constexpr ItemId kExpXS=static_cast<ItemId>(827);
+constexpr ItemId kExpS=static_cast<ItemId>(828);
+constexpr ItemId kExpM=static_cast<ItemId>(829);
+constexpr ItemId kExpL=static_cast<ItemId>(830);
+constexpr ItemId kExpXL=static_cast<ItemId>(831);
+constexpr ItemId kAdventureJournal=static_cast<ItemId>(832);
+constexpr ItemId kRepelCharm=static_cast<ItemId>(833);
+constexpr u16 kRepelEnabledFlag=4095;
+constexpr u16 kRepelOwnedFlag=4094;
+bool IsExpCandy(ItemId id){return id>=kExpXS&&id<=kExpXL;}
+bool IsFieldKey(ItemId id){return id==kAdventureJournal||id==kRepelCharm;}
+u32 CandyExp(ItemId id){static const u32 amounts[]={100,800,3000,10000,30000};return IsExpCandy(id)?amounts[static_cast<u32>(id)-827]:0;}
+bool Champion(){return savedata::EventTable::GetInstance().Check(EventFlag::kGameFinished);}
+u32 Badges(){return savedata::Misc::GetInstance().GetBadgesCount();}
+void FieldKeyData(pokemon::ItemData& item){
+  item.price=0;item.overworld_pocket=4;item.is_key_item=1;item.registered_button=0;
+  item.use_no_consume=1;item.overworld_function=1;item.battle_function=0;
+  item.use_on_pokemon=false;item.restore_all_pp=0;
+}
+template<u16 Price> void CandyData(pokemon::ItemData& item){
+  battle::ItemMedicine::MakeUsable(item);
+  battle::ItemMedicine::LevelUp(item);
+  item.overworld_pocket=1;item.price=Price;
+}
+bool CanCandy(const pokemon::CoreData& p){
+  return p.species!=SpeciesId::kNone&&!p.is_egg&&p.experience<pokemon::Utils::GetExperienceFromLevel(p.species,p.form,100);
+}
+template<u32 Amount> const c16* UseCandy(pokemon::CoreData& p){
+  u32 limit=pokemon::Utils::GetExperienceFromLevel(p.species,p.form,100);
+  if(p.experience>=limit)return nullptr;
+  p.experience+=Amount<limit-p.experience?Amount:limit-p.experience;
+  return u"{pokemon} gained experience!";
+}
 constexpr ScriptId kStarterItemsScript = script::HackScript(91);
 bool IsChecker(ItemId id) { return id >= kIVChecker && id <= kFriendshipChecker; }
 bool IsFieldItem(ItemId id) {
@@ -152,6 +192,13 @@ void RegisterTrainingItems() {
   for (const auto& e : entries)
     battle::ItemExtension::AddItem({e.id,e.name,e.description,e.icon,
       e.patch,nullptr,0,CanUseSilverBottleCap,UseSilverBottleCap,nullptr,false});
+  battle::ItemExtension::AddItem({kAdventureJournal,u"Adventure Journal",u"Your current main-story objective.",ItemId::kTownMap,FieldKeyData,nullptr,0,nullptr,nullptr,nullptr,false});
+  battle::ItemExtension::AddItem({kRepelCharm,u"Repel Charm",u"Toggle a permanent Repel effect.",ItemId::kMaxRepel,FieldKeyData,nullptr,0,nullptr,nullptr,nullptr,false});
+  battle::ItemExtension::AddItem({kExpXS,u"EXP Candy XS",u"Grants 100 experience points.",ItemId::kRareCandy,CandyData<100>,nullptr,0,CanCandy,UseCandy<100>,nullptr,false});
+  battle::ItemExtension::AddItem({kExpS,u"EXP Candy S",u"Grants 800 experience points.",ItemId::kRareCandy,CandyData<800>,nullptr,0,CanCandy,UseCandy<800>,nullptr,false});
+  battle::ItemExtension::AddItem({kExpM,u"EXP Candy M",u"Grants 3000 experience points.",ItemId::kRareCandy,CandyData<3000>,nullptr,0,CanCandy,UseCandy<3000>,nullptr,false});
+  battle::ItemExtension::AddItem({kExpL,u"EXP Candy L",u"Grants 10000 experience points.",ItemId::kRareCandy,CandyData<10000>,nullptr,0,CanCandy,UseCandy<10000>,nullptr,false});
+  battle::ItemExtension::AddItem({kExpXL,u"EXP Candy XL",u"Grants 30000 experience points.",ItemId::kRareCandy,CandyData<30000>,nullptr,0,CanCandy,UseCandy<30000>,nullptr,false});
   battle::ItemExtension::AddItem({kEvolutionPrism,u"Evolution Prism",
       u"Evolves eligible trade Pokemon.",ItemId::kHeartScale,PrismData,
       nullptr,0,nullptr,nullptr,PrismEvolution,false});
@@ -167,6 +214,8 @@ constexpr uptr kBagCheckImport = 0x006F3428;
 constexpr uptr kBagRecoverImport = 0x006F3450;
 constexpr ScriptId kSilverFieldScript = script::HackScript(90);
 core::Hook<s32(uptr)> silver_bag_hook;
+constexpr uptr kBagUseDispatch=0x006F4890;
+core::Hook<s32(uptr)> key_dispatch_hook;
 u8 pending_silver = 0; // 1 waiting for field, 2 script reserved
 u32 pending_slot = 0;
 u32 pending_frames = 0;
@@ -207,11 +256,15 @@ bool CloseSignature() {
       READ32(kBagClose + 4) == 0xE1A04000;
 }
 s32 SilverBagUse(uptr bag);
+s32 FieldKeyDispatch(uptr bag);
 bool NativeSilverReady() {
   if (!BagModuleReady() || !CloseSignature() || !Readable(kBagUse)) return false;
   if (READ32(kBagUse) == 0xE92D43F0 && READ32(kBagUse + 4) == 0xE1A06000) {
     silver_bag_hook.Install(kBagUse, SilverBagUse, /*process=*/1);
     silver_bag_hook.Enable(true);
+  }
+  if(Readable(kBagUseDispatch)&&READ32(kBagUseDispatch)==0xE92D43F0&&READ32(kBagUseDispatch+4)==0xE1A05000){
+    key_dispatch_hook.Install(kBagUseDispatch,FieldKeyDispatch,1);key_dispatch_hook.Enable(true);
   }
   return READ32(kBagUse) == 0xE51FF004 &&
       READ32(kBagUse + 4) == reinterpret_cast<uptr>(&SilverBagUse);
@@ -279,6 +332,19 @@ s32 SilverBagUse(uptr bag) {
   return silver_bag_hook(bag);
 }
 
+s32 FieldKeyDispatch(uptr bag){
+  const uptr work=READ32(bag+0x58);
+  if(!work||!Readable(work))return key_dispatch_hook(bag);
+  ItemId id=static_cast<ItemId>(READ16(work+0x4c));
+  if(!IsFieldKey(id)||pending_silver)return key_dispatch_hook(bag);
+  uptr input=READ32(bag+8);
+  if(!input||!Readable(input)||READ8(input)!=0||!CloseSignature()||!FieldItemCount(id))return key_dispatch_hook(bag);
+  pending_item=id;pending_slot=6;pending_frames=field_frames=0;
+  pending_menu_close_sent=false;bag_closed_frames=0;synthetic_x_phase=0;pending_silver=1;
+  *reinterpret_cast<volatile u16*>(input+64)=0;
+  *reinterpret_cast<volatile u16*>(input+66)=0;
+  return core::GameFunction<s32(uptr)>::Call(kBagClose,bag);
+}
 void SilverTalk(script::Context& s, const c16* text) {
   s.Talk(text, script::WindowType::kSystem, script::kPlayerObject);
 }
@@ -461,7 +527,14 @@ void OtherFieldItem(script::Context& s,ItemId item,u32 slot,const pokemon::CoreD
     if(form!=static_cast<u32>(before.form)){
       edit->form=static_cast<FormId>(form);pokemon::AdjustAbilityToSpecies(*edit);
     }
-    if(make_shiny)edit->SetShiny(true);
+    if(make_shiny){
+      // Set a genuine Gen VI shiny PID with low three bits clear as well.
+      // Avoid the plugin's synthetic sentinel PID for an owned Pokemon.
+      const u16 low=static_cast<u16>(edit->shiny_id)&0xFFF8;
+      const u16 high=static_cast<u16>(edit->id)^static_cast<u16>(edit->id>>16)^low;
+      edit->shiny_id=(static_cast<u32>(high)<<16)|low;
+      if(edit->shiny_id==pokemon::Shiny::kForcedShiny||edit->shiny_id==pokemon::Shiny::kForcedNormal)edit->shiny_id^=0x00080008;
+    }
   }
   SilverTalk(s,u"All done! Your Pokemon has been updated.");
 }
@@ -469,9 +542,9 @@ void OtherFieldItem(script::Context& s,ItemId item,u32 slot,const pokemon::CoreD
 // save segment's documented physical pocket arrays. No move if full.
 using BagSlot=savedata::ItemManager::ItemSlot;
 u32 DesiredPocket(ItemId id) {
-  if(IsChecker(id))return 4;
+  if(IsChecker(id)||IsFieldKey(id))return 4;
   if(id==kEvolutionPrism)return 0;
-  if(id==kGoldenBottleCap || IsFieldItem(id))return 1;
+  if(id==kGoldenBottleCap || IsFieldItem(id)||IsExpCandy(id))return 1;
   return 99;
 }
 BagSlot* PocketStart(savedata::ItemManager& bag,u32 pocket,u32& count) {
@@ -521,8 +594,11 @@ void MigrateCustomPockets() {
 void GiveStarterCheckers(script::Context& s) {
   starter_reserved=false;
   MigrateCustomPockets();
-  for(ItemId item:{kIVChecker,kEVChecker,kFriendshipChecker})
+  for(ItemId item:{kIVChecker,kEVChecker,kFriendshipChecker,kAdventureJournal})
     if(!FieldItemCount(item)&&s.CanGiveItem(item,1))s.GiveItem(item,1);
+  if(Champion()&&!FieldItemCount(kRepelCharm)&&s.CanGiveItem(kRepelCharm,1)){
+    if(s.GiveItem(kRepelCharm,1))s.SetHackFlag(kRepelOwnedFlag);
+  }
   MigrateCustomPockets();
 }
 void TryStarterCheckers() {
@@ -533,8 +609,57 @@ void TryStarterCheckers() {
   if(!handle||handle->child_||handle->state_!=core::ProcessState::kRunning)return;
   auto* engine=script::Engine::GetInstance();
   if(!engine||engine->IsScriptRunning())return;
-  if(FieldItemCount(kIVChecker)&&FieldItemCount(kEVChecker)&&FieldItemCount(kFriendshipChecker)&&!PocketMigrationNeeded())return;
+  if(FieldItemCount(kIVChecker)&&FieldItemCount(kEVChecker)&&FieldItemCount(kFriendshipChecker)&&FieldItemCount(kAdventureJournal)&&(!Champion()||FieldItemCount(kRepelCharm))&&!PocketMigrationNeeded())return;
   starter_reserved=engine->ReserveScript(kStarterItemsScript);
+}
+void ShowJournal(script::Context& s){
+  if(Champion()){
+    if(s.GetFlag(2729))SilverTalk(s,u"Main story complete. Enjoy Hoenn!");
+    else SilverTalk(s,u"Return to Littleroot Town. Speak\nwith your family about your next step.");
+    return;
+  }
+  const u32 badges=Badges();
+  if(badges==0){
+    if(s.GetPartyCount()==0){SilverTalk(s,u"Leave Littleroot and follow Route 101.\nHelp Professor Birch.");return;}
+    if(!s.GetFlag(EventFlag::kRoute103Unlocked)){SilverTalk(s,u"Go north through Oldale to Route 103.\nMeet your rival.");return;}
+    if(!s.GetFlag(EventFlag::kRoute102Unlocked)){SilverTalk(s,u"Return to Professor Birch in Littleroot.");return;}
+    SilverTalk(s,u"Head west from Oldale, through Petalburg\nand the woods to Rustboro Gym.");return;
+  }
+  if(badges==1){
+    if(!s.GetFlag(2809)){SilverTalk(s,u"Head east of Rustboro on Route 116.\nInvestigate Rusturf Tunnel.");return;}
+    if(!s.GetFlag(2760)){SilverTalk(s,u"Check in at Devon in Rustboro.\nThen find Mr. Briney on Route 104.");return;}
+    SilverTalk(s,u"Visit the Gym in Dewford Town.");return;
+  }
+  if(badges==2){SilverTalk(s,u"Check your delivery in Dewford, then\ntravel to Slateport and north to Mauville.");return;}
+  if(badges==3){SilverTalk(s,u"Travel north from Mauville via Routes\n111 and 112 toward Mt. Chimney.");return;}
+  if(badges==4){SilverTalk(s,u"Return to Petalburg City and challenge\nthe Gym.");return;}
+  if(badges==5){SilverTalk(s,u"Surf east of Mauville. Follow Route 119\ntoward Fortree and its Gym.");return;}
+  if(badges==6){
+    if(!s.GetFlag(2770)){SilverTalk(s,u"Head southeast from Fortree, following\nRoutes 120 and 121 to Lilycove.");return;}
+    if(!s.GetFlag(2983)){SilverTalk(s,u"Investigate Mt. Pyre and the situation\naround Lilycove City.");return;}
+    SilverTalk(s,u"Continue the current events near Lilycove.\nThen travel east to Mossdeep Gym.");return;
+  }
+  if(badges==7){
+    if(!s.GetFlag(301)){SilverTalk(s,u"Explore the sea routes from Mossdeep.\nFollow the current story toward Sootopolis.");return;}
+    SilverTalk(s,u"Return to Sootopolis and challenge the Gym.");return;
+  }
+  SilverTalk(s,u"Travel to Ever Grande City and through\nVictory Road to the Pokemon League.");
+}
+void ToggleRepelCharm(script::Context& s){
+  if(!Champion()||!savedata::HackSave::IsAvailable()||savedata::HackSave::IsFromOtherHack()){
+    SilverTalk(s,u"The charm is not available yet.");return;
+  }
+  bool active=s.GetHackFlag(kRepelEnabledFlag);
+  if(!TrainingConfirm(s,active?u"Turn the Repel Charm off?":u"Turn the Repel Charm on?"))return;
+  s.SetHackFlag(kRepelEnabledFlag);
+  if(active){s.ResetHackFlag(kRepelEnabledFlag);auto& repel=savedata::Repel::GetInstance();repel.spray_count=0;repel.spray_id=0;}
+  SilverTalk(s,active?u"The Repel Charm is off.":u"The Repel Charm is on.");
+}
+void UpdateRepelCharm(){
+  if(READ32(sys::address::kGameManager)==0||BagModuleReady()||!core::ProcessManager::IsOverworldActive()||core::ProcessManager::IsBattleActive())return;
+  if(!savedata::HackSave::IsAvailable()||savedata::HackSave::IsFromOtherHack()||!savedata::HackSave::GetFlag(kRepelEnabledFlag)||!Champion()||!FieldItemCount(kRepelCharm))return;
+  auto& repel=savedata::Repel::GetInstance();
+  repel.spray_id=static_cast<u16>(ItemId::kMaxRepel);repel.spray_count=250;
 }
 void SilverFieldMenu(script::Context& s) {
   if (pending_silver != 2) return;
@@ -542,6 +667,8 @@ void SilverFieldMenu(script::Context& s) {
   const auto before = pending_core;
   const ItemId item = pending_item;
   pending_silver = 0;
+  if(item==kAdventureJournal){if(FieldItemCount(item))ShowJournal(s);return;}
+  if(item==kRepelCharm){if(FieldItemCount(item))ToggleRepelCharm(s);return;}
   auto* target = savedata::PokemonTeam::GetInstance().Get(slot);
   if (!target || !target->core ||
       !SameTarget(before, pokemon::ReadPokemon(*target->core)) ||
@@ -672,6 +799,7 @@ void UpdateHack() {
     synthetic_x_phase = 0;
     NativeSilverReady();
     TryStarterCheckers();
+    UpdateRepelCharm();
     return;
   }
   if (++pending_frames > 600) {
