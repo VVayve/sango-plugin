@@ -651,15 +651,8 @@ void ToggleRepelCharm(script::Context& s){
   }
   bool active=s.GetHackFlag(kRepelEnabledFlag);
   if(!TrainingConfirm(s,active?u"Turn the Repel Charm off?":u"Turn the Repel Charm on?"))return;
-  s.SetHackFlag(kRepelEnabledFlag);
-  if(active){s.ResetHackFlag(kRepelEnabledFlag);auto& repel=savedata::Repel::GetInstance();repel.spray_count=0;repel.spray_id=0;}
+  if(active)s.ResetHackFlag(kRepelEnabledFlag);else s.SetHackFlag(kRepelEnabledFlag);
   SilverTalk(s,active?u"The Repel Charm is off.":u"The Repel Charm is on.");
-}
-void UpdateRepelCharm(){
-  if(READ32(sys::address::kGameManager)==0||BagModuleReady()||!core::ProcessManager::IsOverworldActive()||core::ProcessManager::IsBattleActive())return;
-  if(!savedata::HackSave::IsAvailable()||savedata::HackSave::IsFromOtherHack()||!savedata::HackSave::GetFlag(kRepelEnabledFlag)||!Champion()||!FieldItemCount(kRepelCharm))return;
-  auto& repel=savedata::Repel::GetInstance();
-  repel.spray_id=static_cast<u16>(ItemId::kMaxRepel);repel.spray_count=250;
 }
 void SilverFieldMenu(script::Context& s) {
   if (pending_silver != 2) return;
@@ -799,7 +792,6 @@ void UpdateHack() {
     synthetic_x_phase = 0;
     NativeSilverReady();
     TryStarterCheckers();
-    UpdateRepelCharm();
     return;
   }
   if (++pending_frames > 600) {
@@ -1638,7 +1630,7 @@ void DebugGiveItem(script::Context& s) {
   for (u32 i = 0; i < battle::ItemExtension::GetCount() && n < 30; i++) {
     const auto& spec = battle::ItemExtension::GetItem(i);
     const u32 id = static_cast<u32>(spec.id);
-    if (id < battle::ItemExtension::kFirstId || spec.name == nullptr) continue;
+    if (id < battle::ItemExtension::kFirstId || spec.name == nullptr || id==832 || id==833) continue;
     ids[n] = spec.id;
     choices[n++] = spec.name;
   }
@@ -2074,6 +2066,11 @@ void AnastasiaPatchShop(pokemon::ShopData* data,ShopType type,u32 id,bool for_sa
     if(item==ItemId::kRedOrb||item==ItemId::kBlueOrb)price=25000;
     if(price)data->items[i].price=price;
   }
+}
+bool AnastasiaRepelActive(){
+  if(READ32(sys::address::kGameManager)==0||!core::ProcessManager::IsOverworldActive())return false;
+  return savedata::HackSave::IsAvailable()&&!savedata::HackSave::IsFromOtherHack()&&
+    savedata::HackSave::GetFlag(kRepelEnabledFlag)&&Champion()&&FieldItemCount(kRepelCharm);
 }
 void AnastasiaPatchItemPrice(pokemon::ItemData* data){
   if(!data)return;
