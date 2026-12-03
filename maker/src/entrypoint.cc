@@ -35,6 +35,7 @@
 #include "pokemon/native/item_data.h"
 #include "pokemon/native/species_data.h"
 #include "pokemon/native/ability_slot.h"
+#include "pokemon/native/evolution_data.h"
 #include "core/hook.h"
 #include "core/native/process_manager.h"
 #include "savedata/native/pokemon_team.h"
@@ -46,6 +47,8 @@
 
 namespace {
 constexpr ItemId kGoldenBottleCap = static_cast<ItemId>(810);
+void GoldenCapData(pokemon::ItemData& d) { d.overworld_pocket=1; d.price=60000; }
+void SilverCapData(pokemon::ItemData& d) { d.overworld_pocket=1; d.price=10000; }
 
 bool CanUseGoldenBottleCap(const pokemon::CoreData& p) {
   return p.species != SpeciesId::kNone && !p.is_egg &&
@@ -63,7 +66,7 @@ void RegisterGoldenBottleCap() {
   battle::ItemExtension::AddItem({
       kGoldenBottleCap, u"Golden Bottle Cap",
       u"A golden cap that maximizes all six\nindividual values of a Pokemon.",
-      ItemId::kHeartScale, nullptr, nullptr, 0,
+      ItemId::kHeartScale, GoldenCapData, nullptr, 0,
       CanUseGoldenBottleCap, UseGoldenBottleCap, nullptr, false});
 }
 
@@ -77,7 +80,7 @@ void RegisterSilverBottleCap() {
   battle::ItemExtension::AddItem({
       kSilverBottleCap, u"Silver Bottle Cap",
       u"Maximizes one selected IV of a\nPokemon.",
-      ItemId::kHeartScale, nullptr, nullptr, 0,
+      ItemId::kHeartScale, SilverCapData, nullptr, 0,
       CanUseSilverBottleCap, UseSilverBottleCap, nullptr, false});
 }
 
@@ -95,40 +98,63 @@ constexpr ItemId kResetMochi = static_cast<ItemId>(820);
 constexpr ItemId kNatureMint = static_cast<ItemId>(821);
 constexpr ItemId kAbilityPatch = static_cast<ItemId>(822);
 constexpr ItemId kBondCrystal = static_cast<ItemId>(823);
+constexpr ItemId kEvolutionPrism = static_cast<ItemId>(824);
+constexpr ItemId kFormCrystal = static_cast<ItemId>(825);
+constexpr ItemId kShimmeringCrystal = static_cast<ItemId>(826);
 constexpr ScriptId kStarterItemsScript = script::HackScript(91);
 bool IsChecker(ItemId id) { return id >= kIVChecker && id <= kFriendshipChecker; }
 bool IsFieldItem(ItemId id) {
-  return id >= kSilverBottleCap && id <= kBondCrystal;
+  return (id >= kSilverBottleCap && id <= kBondCrystal) || id == kFormCrystal || id == kShimmeringCrystal;
 }
 void CheckerData(pokemon::ItemData& item) {
   // Borrow only the verified native Key Item pocket, not its field action.
-  const pokemon::ItemData key(ItemId::kTownMap);
-  item.overworld_pocket = key.overworld_pocket;
+  item.overworld_pocket = 4; // actual Key Items pocket
   item.is_key_item = 1;
   item.registered_button = 0;
   item.use_no_consume = 1;
   item.price = 0;
 }
+template<u16 Price> void MedicineData(pokemon::ItemData& item) {
+  item.overworld_pocket = 1;
+  item.price = Price;
+}
+void PrismData(pokemon::ItemData& item) { item.overworld_pocket=0;item.price=5000; }
+SpeciesId PrismEvolution(SpeciesId species,const pokemon::EvolutionData& table) {
+  // Sango's existing offline trade conversions are kept as alternatives.
+  // Only ordinary/paired-trade families may use this prism without a held item.
+  switch(species) {
+    case SpeciesId::kKadabra: case SpeciesId::kMachoke: case SpeciesId::kGraveler:
+    case SpeciesId::kHaunter: case SpeciesId::kBoldore: case SpeciesId::kGurdurr:
+    case SpeciesId::kPhantump: case SpeciesId::kPumpkaboo:
+    case SpeciesId::kKarrablast: case SpeciesId::kShelmet:
+      return table.data[0].method!=EvolutionMethod::kNone ? table.data[0].species : SpeciesId::kNone;
+    default:return SpeciesId::kNone;
+  }
+}
 void RegisterTrainingItems() {
-  struct Entry { ItemId id; const c16* name; const c16* description; ItemId icon; };
+  struct Entry { ItemId id; const c16* name; const c16* description; ItemId icon; void (*patch)(pokemon::ItemData&); };
   static const Entry entries[] = {
-    {kIVChecker,u"IV Checker",u"Checks a Pokemon's individual values.",ItemId::kTownMap},
-    {kEVChecker,u"EV Checker",u"Checks a Pokemon's effort values.",ItemId::kTownMap},
-    {kFriendshipChecker,u"Friendship Checker",u"Checks a Pokemon's friendship.",ItemId::kTownMap},
-    {kBlankCap,u"Blank Bottle Cap",u"Resets one selected IV to zero.",ItemId::kHeartScale},
-    {kBlackCap,u"Black Bottle Cap",u"Resets all six IVs to zero.",ItemId::kHeartScale},
-    {kSilverTraining,u"Silver Training Bottle",u"Maximizes one EV within the limit.",ItemId::kProtein},
-    {kGoldenTraining,u"Golden Training Bottle",u"Redistributes all six effort values.",ItemId::kProtein},
-    {kBlankTraining,u"Blank Training Bottle",u"Resets one selected EV to zero.",ItemId::kProtein},
-    {kResetMochi,u"Reset Mochi",u"Resets all six effort values.",ItemId::kHeartScale},
-    {kNatureMint,u"Nature Mint",u"Changes a Pokemon's nature.",ItemId::kHeartScale},
-    {kAbilityPatch,u"Ability Patch",u"Unlocks a Pokemon's Hidden Ability.",ItemId::kHeartScale},
-    {kBondCrystal,u"Bond Crystal",u"Maximizes a Pokemon's friendship.",ItemId::kHeartScale},
+    {kIVChecker,u"IV Checker",u"Checks a Pokemon's individual values.",ItemId::kTownMap,CheckerData},
+    {kEVChecker,u"EV Checker",u"Checks a Pokemon's effort values.",ItemId::kTownMap,CheckerData},
+    {kFriendshipChecker,u"Friendship Checker",u"Checks a Pokemon's friendship.",ItemId::kTownMap,CheckerData},
+    {kBlankCap,u"Blank Bottle Cap",u"Resets one selected IV to zero.",ItemId::kHeartScale,MedicineData<2500>},
+    {kBlackCap,u"Black Bottle Cap",u"Resets all six IVs to zero.",ItemId::kHeartScale,MedicineData<15000>},
+    {kSilverTraining,u"Silver Training Bottle",u"Maximizes one EV within the limit.",ItemId::kProtein,MedicineData<5000>},
+    {kGoldenTraining,u"Golden Training Bottle",u"Redistributes all six effort values.",ItemId::kProtein,MedicineData<20000>},
+    {kBlankTraining,u"Blank Training Bottle",u"Resets one selected EV to zero.",ItemId::kProtein,MedicineData<2500>},
+    {kResetMochi,u"Reset Mochi",u"Resets all six effort values.",ItemId::kHeartScale,MedicineData<5000>},
+    {kNatureMint,u"Nature Mint",u"Changes a Pokemon's nature.",ItemId::kHeartScale,MedicineData<10000>},
+    {kAbilityPatch,u"Ability Patch",u"Unlocks a Pokemon's Hidden Ability.",ItemId::kHeartScale,MedicineData<50000>},
+    {kBondCrystal,u"Bond Crystal",u"Maximizes a Pokemon's friendship.",ItemId::kHeartScale,MedicineData<25000>},
+    {kFormCrystal,u"Form Crystal",u"Changes seasonal Pokemon forms.",ItemId::kHeartScale,MedicineData<5000>},
+    {kShimmeringCrystal,u"Shimmering Crystal",u"Turns one Pokemon shiny.",ItemId::kHeartScale,MedicineData<0>},
   };
   for (const auto& e : entries)
     battle::ItemExtension::AddItem({e.id,e.name,e.description,e.icon,
-      IsChecker(e.id) ? CheckerData : nullptr,nullptr,0,
-      CanUseSilverBottleCap,UseSilverBottleCap,nullptr,false});
+      e.patch,nullptr,0,CanUseSilverBottleCap,UseSilverBottleCap,nullptr,false});
+  battle::ItemExtension::AddItem({kEvolutionPrism,u"Evolution Prism",
+      u"Evolves eligible trade Pokemon.",ItemId::kHeartScale,PrismData,
+      nullptr,0,nullptr,nullptr,PrismEvolution,false});
 }
 // Alpha Sapphire 1.4 DllBag.cro, mapped at 0x006F3000.
 // The original prologues and live Bag process are checked before patching.
@@ -363,7 +389,8 @@ void OtherFieldItem(script::Context& s,ItemId item,u32 slot,const pokemon::CoreD
   if(total>510){SilverTalk(s,u"Invalid EV spread. No item was used.");return;}
   u32 nature=static_cast<u32>(before.nature);
   u32 friendship=CurrentFriendship(before);
-  bool patch=false;
+  bool patch=false, make_shiny=false;
+  u32 form=static_cast<u32>(before.form);
   if(item==kBlankCap||item==kSilverTraining||item==kBlankTraining) {
     bool is_iv=item==kBlankCap;
     SilverTalk(s,is_iv?u"Which IV should I reset?":u"Which EV should I change?");
@@ -393,20 +420,34 @@ void OtherFieldItem(script::Context& s,ItemId item,u32 slot,const pokemon::CoreD
        SilverTalk(s,u"No different Hidden Ability is available.");return;}
     patch=true;
   } else if(item==kBondCrystal)friendship=255;
-  else return;
-  bool changed=patch||nature!=static_cast<u32>(before.nature)||friendship!=CurrentFriendship(before);
+  else if(item==kFormCrystal) {
+    if(before.species!=SpeciesId::kDeerling && before.species!=SpeciesId::kSawsbuck){
+      SilverTalk(s,u"This Pokemon cannot use the crystal.");return;
+    }
+    const auto& data=pokemon::SpeciesData::GetInstance(before.species);
+    if(data.form_count<4 || form>=4){SilverTalk(s,u"Seasonal forms are not available.");return;}
+    SilverTalk(s,u"Choose a seasonal form.");s.Wait(15);
+    s32 v=s.Choose({u"Spring",u"Summer",u"Autumn",u"Winter",u"Cancel"},true);
+    if(v<0||v>=4)return;form=static_cast<u32>(v);
+  } else if(item==kShimmeringCrystal) {
+    if(pokemon::Utils::IsShiny(before.id,before.shiny_id)){
+      SilverTalk(s,u"This Pokemon is already shiny.");return;
+    }
+    make_shiny=true;
+  } else return;
+  bool changed=patch||make_shiny||form!=static_cast<u32>(before.form)||nature!=static_cast<u32>(before.nature)||friendship!=CurrentFriendship(before);
   total=0;for(u32 i=0;i<6;++i){
     changed|=iv[i]!=SilverIV(before,i)||ev[i]!=TrainingEV(before,i);
     if(iv[i]>31||ev[i]>252)return;total+=ev[i];
   }
   if(total>510)return;
   if(!changed){SilverTalk(s,u"No change needed. Keep your item!");return;}
-  if(!TrainingConfirm(s,u"Apply these changes and use one item?"))return;
+  if(!TrainingConfirm(s,make_shiny?u"Make this Pokemon shiny? Use one crystal?":u"Apply these changes and use one item?"))return;
   auto* target=savedata::PokemonTeam::GetInstance().Get(slot);
   if(!target||!target->core)return;
   auto current=pokemon::ReadPokemon(*target->core);
   if(!SameTarget(before,current)||before.nature!=current.nature||
-     before.ability!=current.ability||CurrentFriendship(before)!=CurrentFriendship(current))return;
+     before.ability!=current.ability||before.form!=current.form||CurrentFriendship(before)!=CurrentFriendship(current))return;
   for(u32 i=0;i<6;++i)if(TrainingEV(before,i)!=TrainingEV(current,i))return;
   u32 count=s.CountItem(item);if(!count)return;s.TakeItem(item,1);
   u32 remaining=s.CountItem(item);
@@ -417,13 +458,72 @@ void OtherFieldItem(script::Context& s,ItemId item,u32 slot,const pokemon::CoreD
     edit->nature=static_cast<Nature>(nature);
     SetCurrentFriendship(*edit,static_cast<u8>(friendship));
     if(patch)pokemon::SetAbilitySlot(*edit,2);
+    if(form!=static_cast<u32>(before.form)){
+      edit->form=static_cast<FormId>(form);pokemon::AdjustAbilityToSpecies(*edit);
+    }
+    if(make_shiny)edit->SetShiny(true);
   }
   SilverTalk(s,u"All done! Your Pokemon has been updated.");
 }
+// Relocate only known custom items, in the idle field script, using the
+// save segment's documented physical pocket arrays. No move if full.
+using BagSlot=savedata::ItemManager::ItemSlot;
+u32 DesiredPocket(ItemId id) {
+  if(IsChecker(id))return 4;
+  if(id==kEvolutionPrism)return 0;
+  if(id==kGoldenBottleCap || IsFieldItem(id))return 1;
+  return 99;
+}
+BagSlot* PocketStart(savedata::ItemManager& bag,u32 pocket,u32& count) {
+  switch(pocket){
+    case 0:count=bag.kMaxNormalItems;return bag.GetNormalItems();
+    case 1:count=bag.kMaxMedicine;return bag.GetMedicine();
+    case 2:count=bag.kMaxTMsHMs;return bag.GetTMsHMs();
+    case 3:count=bag.kMaxBerries;return bag.GetBerries();
+    case 4:count=bag.kMaxKeyItems;return bag.GetKeyItems();
+    default:count=0;return nullptr;
+  }
+}
+bool PocketMigrationNeeded() {
+  auto& bag=savedata::ItemManager::GetInstance();
+  for(u32 p=0;p<5;++p){
+    u32 n=0;auto* src=PocketStart(bag,p,n);
+    for(u32 i=0;i<n;++i){
+      if(!src[i].count)continue;
+      u32 dest=DesiredPocket(src[i].id);if(dest>=5||dest==p)continue;
+      u32 dn=0;auto* d=PocketStart(bag,dest,dn);
+      for(u32 j=0;j<dn;++j)
+        if((d[j].id==ItemId::kNone && d[j].count==0)||
+           (d[j].id==src[i].id && d[j].count<=999-src[i].count))return true;
+    }
+  }return false;
+}
+void MigrateCustomPockets() {
+  auto& bag=savedata::ItemManager::GetInstance();
+  for(u32 p=0;p<5;++p){
+    u32 n=0;auto* src=PocketStart(bag,p,n);
+    for(u32 i=0;i<n;){
+      if(!src[i].count){++i;continue;}
+      u32 dest=DesiredPocket(src[i].id);if(dest>=5||dest==p){++i;continue;}
+      u32 dn=0;auto* d=PocketStart(bag,dest,dn);BagSlot* target=nullptr;
+      for(u32 j=0;j<dn;++j)
+        if(d[j].id==src[i].id && d[j].count<=999-src[i].count){target=&d[j];break;}
+      if(!target)for(u32 j=0;j<dn;++j)
+        if(d[j].id==ItemId::kNone && d[j].count==0){target=&d[j];break;}
+      if(!target){++i;continue;}
+      if(target->id==src[i].id)target->count+=src[i].count;else *target=src[i];
+      // Preserve the relative order and compact only the source pocket.
+      for(u32 j=i;j+1<n;++j)src[j]=src[j+1];
+      src[n-1]={ItemId::kNone,0};
+    }
+  }
+}
 void GiveStarterCheckers(script::Context& s) {
   starter_reserved=false;
+  MigrateCustomPockets();
   for(ItemId item:{kIVChecker,kEVChecker,kFriendshipChecker})
-    if(!s.HasItem(item)&&s.CanGiveItem(item,1))s.GiveItem(item,1);
+    if(!FieldItemCount(item)&&s.CanGiveItem(item,1))s.GiveItem(item,1);
+  MigrateCustomPockets();
 }
 void TryStarterCheckers() {
   if(starter_reserved||++starter_poll<60)return;starter_poll=0;
@@ -433,7 +533,7 @@ void TryStarterCheckers() {
   if(!handle||handle->child_||handle->state_!=core::ProcessState::kRunning)return;
   auto* engine=script::Engine::GetInstance();
   if(!engine||engine->IsScriptRunning())return;
-  if(FieldItemCount(kIVChecker)&&FieldItemCount(kEVChecker)&&FieldItemCount(kFriendshipChecker))return;
+  if(FieldItemCount(kIVChecker)&&FieldItemCount(kEVChecker)&&FieldItemCount(kFriendshipChecker)&&!PocketMigrationNeeded())return;
   starter_reserved=engine->ReserveScript(kStarterItemsScript);
 }
 void SilverFieldMenu(script::Context& s) {
@@ -1420,11 +1520,12 @@ void DebugGiveItem(script::Context& s) {
   const s32 choice = DebugChoice(s, u"Which item should I give you?", choices, n + 1);
   if (choice < 0 || static_cast<u32>(choice) >= n) return;
   const ItemId item = ids[choice];
-  const s32 quantity = DebugQuantity(s);
+  const s32 quantity = (static_cast<u32>(item)>=812 && static_cast<u32>(item)<=814) ? 1 : DebugQuantity(s);
   if (quantity <= 0 || quantity > 999) return;
   if (!DebugConfirm(s, u"Add these items to your Bag?")) return;
   const u16 amount = static_cast<u16>(quantity);
   const u32 before = s.CountItem(item);
+  if (static_cast<u32>(item)>=812 && static_cast<u32>(item)<=814 && before) { s.Talk(u"You already have this checker.");return; }
   if (before > 999 || amount > 999 - before || !s.CanGiveItem(item, amount)) {
     s.Talk(u"There is not enough room in your Bag.");
     return;
