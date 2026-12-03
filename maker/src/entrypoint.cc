@@ -32,6 +32,9 @@
 #include "overworld/address.h"
 #include "battle/patch/item_extension.h"
 #include "pokemon/native/core_data.h"
+#include "pokemon/native/item_data.h"
+#include "pokemon/native/species_data.h"
+#include "pokemon/native/ability_slot.h"
 #include "core/hook.h"
 #include "core/native/process_manager.h"
 #include "savedata/native/pokemon_team.h"
@@ -79,6 +82,54 @@ void RegisterSilverBottleCap() {
 }
 
 #ifdef GAME_ORAS
+// Test 13: only existing Gen VI species and forms. Stable IDs for saves.
+constexpr ItemId kIVChecker = static_cast<ItemId>(812);
+constexpr ItemId kEVChecker = static_cast<ItemId>(813);
+constexpr ItemId kFriendshipChecker = static_cast<ItemId>(814);
+constexpr ItemId kBlankCap = static_cast<ItemId>(815);
+constexpr ItemId kBlackCap = static_cast<ItemId>(816);
+constexpr ItemId kSilverTraining = static_cast<ItemId>(817);
+constexpr ItemId kGoldenTraining = static_cast<ItemId>(818);
+constexpr ItemId kBlankTraining = static_cast<ItemId>(819);
+constexpr ItemId kResetMochi = static_cast<ItemId>(820);
+constexpr ItemId kNatureMint = static_cast<ItemId>(821);
+constexpr ItemId kAbilityPatch = static_cast<ItemId>(822);
+constexpr ItemId kBondCrystal = static_cast<ItemId>(823);
+constexpr ScriptId kStarterItemsScript = script::HackScript(91);
+bool IsChecker(ItemId id) { return id >= kIVChecker && id <= kFriendshipChecker; }
+bool IsFieldItem(ItemId id) {
+  return id >= kSilverBottleCap && id <= kBondCrystal;
+}
+void CheckerData(pokemon::ItemData& item) {
+  // Borrow only the verified native Key Item pocket, not its field action.
+  const pokemon::ItemData key(ItemId::kTownMap);
+  item.overworld_pocket = key.overworld_pocket;
+  item.is_key_item = 1;
+  item.registered_button = 0;
+  item.use_no_consume = 1;
+  item.price = 0;
+}
+void RegisterTrainingItems() {
+  struct Entry { ItemId id; const c16* name; const c16* description; ItemId icon; };
+  static const Entry entries[] = {
+    {kIVChecker,u"IV Checker",u"Checks a Pokemon's individual values.",ItemId::kTownMap},
+    {kEVChecker,u"EV Checker",u"Checks a Pokemon's effort values.",ItemId::kTownMap},
+    {kFriendshipChecker,u"Friendship Checker",u"Checks a Pokemon's friendship.",ItemId::kTownMap},
+    {kBlankCap,u"Blank Bottle Cap",u"Resets one selected IV to zero.",ItemId::kHeartScale},
+    {kBlackCap,u"Black Bottle Cap",u"Resets all six IVs to zero.",ItemId::kHeartScale},
+    {kSilverTraining,u"Silver Training Bottle",u"Maximizes one EV within the limit.",ItemId::kProtein},
+    {kGoldenTraining,u"Golden Training Bottle",u"Redistributes all six effort values.",ItemId::kProtein},
+    {kBlankTraining,u"Blank Training Bottle",u"Resets one selected EV to zero.",ItemId::kProtein},
+    {kResetMochi,u"Reset Mochi",u"Resets all six effort values.",ItemId::kHeartScale},
+    {kNatureMint,u"Nature Mint",u"Changes a Pokemon's nature.",ItemId::kHeartScale},
+    {kAbilityPatch,u"Ability Patch",u"Unlocks a Pokemon's Hidden Ability.",ItemId::kHeartScale},
+    {kBondCrystal,u"Bond Crystal",u"Maximizes a Pokemon's friendship.",ItemId::kHeartScale},
+  };
+  for (const auto& e : entries)
+    battle::ItemExtension::AddItem({e.id,e.name,e.description,e.icon,
+      IsChecker(e.id) ? CheckerData : nullptr,nullptr,0,
+      CanUseSilverBottleCap,UseSilverBottleCap,nullptr,false});
+}
 // Alpha Sapphire 1.4 DllBag.cro, mapped at 0x006F3000.
 // The original prologues and live Bag process are checked before patching.
 constexpr uptr kBagUse = 0x006F5B48;
@@ -98,6 +149,9 @@ bool pending_menu_close_sent = false;
 u32 bag_closed_frames = 0;
 u8 synthetic_x_phase = 0;
 pokemon::CoreData pending_core{};
+ItemId pending_item = kSilverBottleCap;
+u32 starter_poll = 0;
+bool starter_reserved = false;
 
 bool Readable(uptr address) {
   if (address == 0) return false;
@@ -152,17 +206,18 @@ u32 SilverIV(const pokemon::CoreData& p, u32 stat) {
     default: return 31;
   }
 }
-u32 SilverCount() {
+u32 FieldItemCount(ItemId id) {
   u32 count = 0;
   for (const auto& item : savedata::ItemManager::GetInstance().items)
-    if (item.id == kSilverBottleCap) count += item.count;
+    if (item.id == id) count += item.count;
   return count;
 }
 
 s32 SilverBagUse(uptr bag) {
   const uptr work = READ32(bag + 0x58);
-  if (!work || !Readable(work) || READ16(work + 0x4c) != 811)
-    return silver_bag_hook(bag);
+  if (!work || !Readable(work)) return silver_bag_hook(bag);
+  const ItemId item = static_cast<ItemId>(READ16(work + 0x4c));
+  if (!IsFieldItem(item)) return silver_bag_hook(bag);
   const uptr input = READ32(bag + 8);
   if (pending_silver) return silver_bag_hook(bag);
   if (!input || !Readable(input) || READ8(input) != 0 || !NativeSilverReady()) {
@@ -177,7 +232,10 @@ s32 SilverBagUse(uptr bag) {
     auto* target = team.Get(slot);
     if (!target || target != selected || !target->core) continue;
     const auto before = pokemon::ReadPokemon(*target->core);
-    if (!CanUseGoldenBottleCap(before) || SilverCount() == 0) break;
+    if (before.species == SpeciesId::kNone || before.is_egg ||
+        (item == kSilverBottleCap && !CanUseGoldenBottleCap(before)) ||
+        FieldItemCount(item) == 0) break;
+    pending_item = item;
     pending_core = before;
     pending_slot = slot;
     pending_frames = field_frames = 0;
@@ -198,18 +256,201 @@ s32 SilverBagUse(uptr bag) {
 void SilverTalk(script::Context& s, const c16* text) {
   s.Talk(text, script::WindowType::kSystem, script::kPlayerObject);
 }
+// Compact bounded UTF-16 formatting for native system dialogs.
+struct ItemText {
+  c16 data[96] = {};
+  u32 n = 0;
+  void Add(const c16* p) { while (*p && n < 95) data[n++] = *p++; data[n]=0; }
+  void Number(u32 value) {
+    c16 digits[10]; u32 count=0;
+    do { digits[count++]=static_cast<c16>(u'0'+value%10); value/=10; } while(value && count<10);
+    while(count && n<95) data[n++]=digits[--count]; data[n]=0;
+  }
+  void Percent(u32 value,u32 max) {
+    const u32 p=(value*10000+max/2)/max;
+    Number(p/100); Add(u"."); if(p%100<10) Add(u"0"); Number(p%100); Add(u"%");
+  }
+};
+const c16* const kTrainingStats[]={u"HP",u"Attack",u"Defense",u"Sp. Atk",u"Sp. Def",u"Speed"};
+const c16* const kNatures[]={u"Hardy",u"Lonely",u"Brave",u"Adamant",u"Naughty",
+  u"Bold",u"Docile",u"Relaxed",u"Impish",u"Lax",u"Timid",u"Hasty",u"Serious",
+  u"Jolly",u"Naive",u"Modest",u"Mild",u"Quiet",u"Bashful",u"Rash",u"Calm",
+  u"Gentle",u"Sassy",u"Careful",u"Quirky",u"Cancel"};
+u32 TrainingEV(const pokemon::CoreData& p,u32 stat) {
+  switch(stat) {
+    case 0:return p.ev_hp; case 1:return p.ev_attack; case 2:return p.ev_defense;
+    case 3:return p.ev_special_attack; case 4:return p.ev_special_defense;
+    default:return p.ev_speed;
+  }
+}
+void SetTrainingEV(pokemon::CoreData& p,u32 stat,u32 value) {
+  switch(stat) {
+    case 0:p.ev_hp=value;break;case 1:p.ev_attack=value;break;case 2:p.ev_defense=value;break;
+    case 3:p.ev_special_attack=value;break;case 4:p.ev_special_defense=value;break;
+    case 5:p.ev_speed=value;break;
+  }
+}
+void SetTrainingIV(pokemon::CoreData& p,u32 stat,u32 value) {
+  switch(stat) {
+    case 0:p.iv_hp=value;break;case 1:p.iv_attack=value;break;case 2:p.iv_defense=value;break;
+    case 3:p.iv_special_attack=value;break;case 4:p.iv_special_defense=value;break;
+    case 5:p.iv_speed=value;break;
+  }
+}
+// PK6 current-handler byte at 0x93. OT friendship at 0xCA; HT at 0xA2.
+u32 CurrentFriendship(const pokemon::CoreData& p) {
+  return p.__0 == 0 ? p.training_friendship : p.happiness;
+}
+void SetCurrentFriendship(pokemon::CoreData& p,u8 value) {
+  if(p.__0 == 0) p.training_friendship=value; else p.happiness=value;
+}
+bool TrainingConfirm(script::Context& s,const c16* prompt) {
+  s.ShowMessage(prompt,script::WindowType::kSystem,script::kPlayerObject);
+  bool yes=s.AskYesNo(false); s.CloseMessage(); return yes;
+}
+s32 TrainingStatChoice(script::Context& s,const u32* values,u32 max,bool editor=false) {
+  ItemText labels[6]; const c16* options[8]={};
+  for(u32 i=0;i<6;++i) {
+    labels[i].Add(kTrainingStats[i]); labels[i].Add(u" ("); labels[i].Number(values[i]);
+    labels[i].Add(u"/"); labels[i].Number(max); labels[i].Add(u")"); options[i]=labels[i].data;
+  }
+  options[6]=editor?u"Apply changes":u"Cancel";options[7]=u"Cancel";
+  s.Wait(15);return s.Choose(options,editor?8:7,true);
+}
+s32 ChooseEVValue(script::Context& s,u32 max) {
+  static const c16* const digits[]={u"0",u"1",u"2",u"3",u"4",u"5",u"6",u"7",u"8",u"9",u"Cancel"};
+  ItemText msg;msg.Add(u"Maximum allowed: ");msg.Number(max);
+  msg.Add(u"\\nChoose an EV value.");SilverTalk(s,msg.data);s.Wait(15);
+  s32 a=s.Choose({u"0",u"100",u"200",u"Maximum",u"Cancel"},true);
+  if(a<0||a==4)return -1;if(a==3)return max;
+  SilverTalk(s,u"Choose the tens digit.");s.Wait(15);s32 b=s.Choose(digits,11,true);
+  if(b<0||b>9)return -1;
+  SilverTalk(s,u"Choose the ones digit.");s.Wait(15);s32 d=s.Choose(digits,11,true);
+  if(d<0||d>9)return -1;
+  s32 v=a*100+b*10+d;
+  if(static_cast<u32>(v)>max){SilverTalk(s,u"That exceeds the EV limit.");return -1;}
+  return v;
+}
+void ShowChecker(script::Context& s,ItemId item,const pokemon::CoreData& p) {
+  if(item==kFriendshipChecker) {
+    ItemText text;text.Add(u"Friendship: ");text.Number(CurrentFriendship(p));
+    text.Add(u"/255\\n");text.Percent(CurrentFriendship(p),255);SilverTalk(s,text.data);return;
+  }
+  bool iv=item==kIVChecker;u32 total=0,perfect=0;
+  for(u32 i=0;i<6;i+=2) {
+    ItemText text;
+    for(u32 j=i;j<i+2;++j) {
+      u32 value=iv?SilverIV(p,j):TrainingEV(p,j);
+      total+=value;if(value==(iv?31u:252u))++perfect;
+      if(j!=i)text.Add(u"\\n");text.Add(kTrainingStats[j]);text.Add(u": ");
+      text.Number(value);text.Add(iv?u"/31":u"/252");
+    }
+    SilverTalk(s,text.data);s.Wait(15);
+  }
+  ItemText text;text.Add(iv?u"IV total: ":u"EV total: ");text.Number(total);
+  text.Add(iv?u"/186\\nPerfection: ":u"/510\\nTraining: ");
+  text.Percent(total,iv?186:510);SilverTalk(s,text.data);s.Wait(15);
+  ItemText extra;
+  if(iv){extra.Add(u"Perfect stats: ");extra.Number(perfect);extra.Add(u"/6");}
+  else{extra.Add(u"EV capacity remaining: ");extra.Number(total<510?510-total:0);}
+  SilverTalk(s,extra.data);
+}
+void OtherFieldItem(script::Context& s,ItemId item,u32 slot,const pokemon::CoreData& before) {
+  if(!s.HasItem(item))return;
+  if(IsChecker(item)){ShowChecker(s,item,before);return;}
+  u32 iv[6],ev[6];u32 total=0;
+  for(u32 i=0;i<6;++i){iv[i]=SilverIV(before,i);ev[i]=TrainingEV(before,i);total+=ev[i];}
+  if(total>510){SilverTalk(s,u"Invalid EV spread. No item was used.");return;}
+  u32 nature=static_cast<u32>(before.nature);
+  u32 friendship=CurrentFriendship(before);
+  bool patch=false;
+  if(item==kBlankCap||item==kSilverTraining||item==kBlankTraining) {
+    bool is_iv=item==kBlankCap;
+    SilverTalk(s,is_iv?u"Which IV should I reset?":u"Which EV should I change?");
+    s32 stat=TrainingStatChoice(s,is_iv?iv:ev,is_iv?31:252);
+    if(stat<0||stat>=6)return;
+    if(is_iv)iv[stat]=0;
+    else if(item==kBlankTraining)ev[stat]=0;
+    else {u32 max=510-total+ev[stat];ev[stat]=max<252?max:252;}
+  } else if(item==kBlackCap) {for(auto& v:iv)v=0;}
+  else if(item==kResetMochi){for(auto& v:ev)v=0;}
+  else if(item==kGoldenTraining){
+    while(true){
+      total=0;for(auto v:ev)total+=v;
+      ItemText msg;msg.Add(u"EV allocation: ");msg.Number(total);msg.Add(u"/510\\nSelect a stat or Apply.");SilverTalk(s,msg.data);
+      s32 stat=TrainingStatChoice(s,ev,252,true);
+      if(stat<0||stat==7)return;if(stat==6)break;
+      u32 limit=510-total+ev[stat];if(limit>252)limit=252;
+      s32 value=ChooseEVValue(s,limit);if(value>=0)ev[stat]=static_cast<u32>(value);
+    }
+  } else if(item==kNatureMint){
+    SilverTalk(s,u"Choose the new nature.");s.Wait(15);
+    s32 v=s.Choose(kNatures,26,true);if(v<0||v>=25)return;nature=v;
+  } else if(item==kAbilityPatch){
+    const auto& data=pokemon::SpeciesData::GetInstance(before.species,before.form);
+    if(data.ability[2]==AbilityId::kNone||data.ability[2]==data.ability[0]||
+       data.ability[2]==data.ability[1]||before.ability==data.ability[2]){
+       SilverTalk(s,u"No different Hidden Ability is available.");return;}
+    patch=true;
+  } else if(item==kBondCrystal)friendship=255;
+  else return;
+  bool changed=patch||nature!=static_cast<u32>(before.nature)||friendship!=CurrentFriendship(before);
+  total=0;for(u32 i=0;i<6;++i){
+    changed|=iv[i]!=SilverIV(before,i)||ev[i]!=TrainingEV(before,i);
+    if(iv[i]>31||ev[i]>252)return;total+=ev[i];
+  }
+  if(total>510)return;
+  if(!changed){SilverTalk(s,u"No change needed. Keep your item!");return;}
+  if(!TrainingConfirm(s,u"Apply these changes and use one item?"))return;
+  auto* target=savedata::PokemonTeam::GetInstance().Get(slot);
+  if(!target||!target->core)return;
+  auto current=pokemon::ReadPokemon(*target->core);
+  if(!SameTarget(before,current)||before.nature!=current.nature||
+     before.ability!=current.ability||CurrentFriendship(before)!=CurrentFriendship(current))return;
+  for(u32 i=0;i<6;++i)if(TrainingEV(before,i)!=TrainingEV(current,i))return;
+  u32 count=s.CountItem(item);if(!count)return;s.TakeItem(item,1);
+  u32 remaining=s.CountItem(item);
+  if(remaining!=count-1){if(remaining<count)s.GiveItem(item,count-remaining);return;}
+  {
+    pokemon::EditPokemon edit(*target);
+    for(u32 i=0;i<6;++i){SetTrainingIV(*edit,i,iv[i]);SetTrainingEV(*edit,i,ev[i]);}
+    edit->nature=static_cast<Nature>(nature);
+    SetCurrentFriendship(*edit,static_cast<u8>(friendship));
+    if(patch)pokemon::SetAbilitySlot(*edit,2);
+  }
+  SilverTalk(s,u"All done! Your Pokemon has been updated.");
+}
+void GiveStarterCheckers(script::Context& s) {
+  starter_reserved=false;
+  for(ItemId item:{kIVChecker,kEVChecker,kFriendshipChecker})
+    if(!s.HasItem(item)&&s.CanGiveItem(item,1))s.GiveItem(item,1);
+}
+void TryStarterCheckers() {
+  if(starter_reserved||++starter_poll<60)return;starter_poll=0;
+  if(READ32(sys::address::kGameManager)==0||BagModuleReady()||
+     !core::ProcessManager::IsOverworldActive()||core::ProcessManager::IsBattleActive())return;
+  auto* handle=core::ProcessManager::GetInstance().handle_;
+  if(!handle||handle->child_||handle->state_!=core::ProcessState::kRunning)return;
+  auto* engine=script::Engine::GetInstance();
+  if(!engine||engine->IsScriptRunning())return;
+  if(FieldItemCount(kIVChecker)&&FieldItemCount(kEVChecker)&&FieldItemCount(kFriendshipChecker))return;
+  starter_reserved=engine->ReserveScript(kStarterItemsScript);
+}
 void SilverFieldMenu(script::Context& s) {
   if (pending_silver != 2) return;
   const u32 slot = pending_slot;
   const auto before = pending_core;
+  const ItemId item = pending_item;
   pending_silver = 0;
   auto* target = savedata::PokemonTeam::GetInstance().Get(slot);
   if (!target || !target->core ||
       !SameTarget(before, pokemon::ReadPokemon(*target->core)) ||
-      !CanUseGoldenBottleCap(before) || !s.HasItem(kSilverBottleCap)) {
+      before.species == SpeciesId::kNone || before.is_egg || !s.HasItem(item) ||
+      (item == kSilverBottleCap && !CanUseGoldenBottleCap(before))) {
     SilverTalk(s, u"The Silver Bottle Cap could not be used.");
     return;
   }
+  if (item != kSilverBottleCap) { OtherFieldItem(s,item,slot,before); return; }
   static const c16* const names[] = {
       u"HP", u"Attack", u"Defense", u"Sp. Atk", u"Sp. Def", u"Speed"
   };
@@ -330,6 +571,7 @@ void UpdateHack() {
   if (!pending_silver) {
     synthetic_x_phase = 0;
     NativeSilverReady();
+    TryStarterCheckers();
     return;
   }
   if (++pending_frames > 600) {
@@ -1305,7 +1547,9 @@ void SetUpHack() {
   RegisterGoldenBottleCap();
   RegisterSilverBottleCap();
 #ifdef GAME_ORAS
+  RegisterTrainingItems();
   script::NativeScript::Register(kSilverFieldScript, SilverFieldMenu);
+  script::NativeScript::Register(kStarterItemsScript, GiveStarterCheckers);
 #endif
   script::NativeScript::Register(kZinniaDebugScript, ZinniaDebug);
   // The files are read again when they change on the SD card. The player can
