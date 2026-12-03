@@ -36,6 +36,8 @@
 #include "core/address.h"
 #include "pokemon/address.h"
 
+__attribute__((weak)) void AnastasiaPatchShop(pokemon::ShopData*, ShopType, u32, bool);
+
 namespace pokemon {
 
 namespace {
@@ -229,7 +231,10 @@ void CustomShop::LoadShopItemsHook(ShopData* data, ShopType type, u32 id,
     list = shop.item_lists_.Find(
         [](const ItemList& entry) { return entry.shop_id == kAnyShop; });
   }
-  if (list == nullptr || list->items == nullptr) return;
+  if (list == nullptr || list->items == nullptr) {
+    if (AnastasiaPatchShop != nullptr) AnastasiaPatchShop(data,type,id,for_sale);
+    return;
+  }
 
   const u32 count =
       list->count < ShopData::kMaxItems ? list->count : ShopData::kMaxItems;
@@ -238,6 +243,7 @@ void CustomShop::LoadShopItemsHook(ShopData* data, ShopType type, u32 id,
     data->items[i].price = list->items[i].price;
   }
   data->count = count;
+  if (AnastasiaPatchShop != nullptr) AnastasiaPatchShop(data,type,id,for_sale);
 }
 
 void CustomShop::UnloadShopItemsHook(ShopData* data) {
