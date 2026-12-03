@@ -1772,6 +1772,326 @@ void ZinniaDebug(script::Context& s) {
 }
 } // namespace
 
+
+#ifdef GAME_ORAS
+namespace {
+// Shop catalogue: explicit item IDs verified against Gen VI constants.
+// Each category fits the 60-entry native shop buffer.
+static const pokemon::ShopItem kShopBalls[]={
+  {ItemId::kPokeBall,0,200},
+  {ItemId::kPremierBall,0,20},
+  {ItemId::kGreatBall,0,600},
+  {ItemId::kUltraBall,0,1200},
+  {ItemId::kHealBall,0,300},
+  {ItemId::kLuxuryBall,0,1000},
+  {ItemId::kFriendBall,0,1000},
+  {ItemId::kNetBall,0,1000},
+  {ItemId::kDiveBall,0,1000},
+  {ItemId::kNestBall,0,1000},
+  {ItemId::kRepeatBall,0,1000},
+  {ItemId::kTimerBall,0,1000},
+  {ItemId::kDuskBall,0,1200},
+  {ItemId::kQuickBall,0,1500},
+  {ItemId::kFastBall,0,1000},
+  {ItemId::kLevelBall,0,1000},
+  {ItemId::kLureBall,0,1000},
+  {ItemId::kHeavyBall,0,1000},
+  {ItemId::kLoveBall,0,1000},
+  {ItemId::kMoonBall,0,1000},
+  {ItemId::kSafariBall,0,600},
+  {ItemId::kSportBall,0,600},
+  {ItemId::kDreamBall,0,1000},
+  {ItemId::kCherishBall,0,1000}
+};
+static const pokemon::ShopItem kShopEvolution[]={
+  {ItemId::kFireStone,0,2100},
+  {ItemId::kWaterStone,0,2100},
+  {ItemId::kThunderStone,0,2100},
+  {ItemId::kLeafStone,0,2100},
+  {ItemId::kMoonStone,0,2100},
+  {ItemId::kSunStone,0,2100},
+  {ItemId::kShinyStone,0,2100},
+  {ItemId::kDuskStone,0,2100},
+  {ItemId::kDawnStone,0,2100},
+  {ItemId::kKingsRock,0,3000},
+  {ItemId::kMetalCoat,0,3000},
+  {ItemId::kDragonScale,0,3000},
+  {ItemId::kUpGrade,0,3000},
+  {ItemId::kDubiousDisc,0,3000},
+  {ItemId::kDeepSeaTooth,0,3000},
+  {ItemId::kDeepSeaScale,0,3000},
+  {ItemId::kProtector,0,3000},
+  {ItemId::kElectirizer,0,3000},
+  {ItemId::kMagmarizer,0,3000},
+  {ItemId::kReaperCloth,0,3000},
+  {ItemId::kPrismScale,0,3000},
+  {ItemId::kWhippedDream,0,3000},
+  {ItemId::kSachet,0,3000},
+  {ItemId::kOvalStone,0,3000},
+  {ItemId::kRazorClaw,0,3000},
+  {ItemId::kRazorFang,0,3000}
+};
+static const pokemon::ShopItem kShopFossils[]={
+  {ItemId::kHelixFossil,0,5000},
+  {ItemId::kDomeFossil,0,5000},
+  {ItemId::kOldAmber,0,5000},
+  {ItemId::kRootFossil,0,5000},
+  {ItemId::kClawFossil,0,5000},
+  {ItemId::kSkullFossil,0,5000},
+  {ItemId::kArmorFossil,0,5000},
+  {ItemId::kCoverFossil,0,5000},
+  {ItemId::kPlumeFossil,0,5000},
+  {ItemId::kJawFossil,0,5000},
+  {ItemId::kSailFossil,0,5000}
+};
+static const pokemon::ShopItem kShopTraining[]={
+  {ItemId::kAbilityCapsule,0,15000},
+  {ItemId::kHeartScale,0,1000},
+  {ItemId::kHpUp,0,500},
+  {ItemId::kProtein,0,500},
+  {ItemId::kIron,0,500},
+  {ItemId::kCalcium,0,500},
+  {ItemId::kZinc,0,500},
+  {ItemId::kCarbos,0,500},
+  {ItemId::kPpUp,0,3000},
+  {ItemId::kPpMax,0,9000},
+  {ItemId::kPomegBerry,0,200},
+  {ItemId::kKelpsyBerry,0,200},
+  {ItemId::kQualotBerry,0,200},
+  {ItemId::kHondewBerry,0,200},
+  {ItemId::kGrepaBerry,0,200},
+  {ItemId::kTamatoBerry,0,200},
+  {ItemId::kDestinyKnot,0,5000},
+  {ItemId::kEverstone,0,2000},
+  {ItemId::kPowerWeight,0,5000},
+  {ItemId::kPowerBracer,0,5000},
+  {ItemId::kPowerBelt,0,5000},
+  {ItemId::kPowerLens,0,5000},
+  {ItemId::kPowerBand,0,5000},
+  {ItemId::kPowerAnklet,0,5000},
+  {ItemId::kMachoBrace,0,3000},
+  {ItemId::kSootheBell,0,3000},
+  {ItemId::kLuckyEgg,0,10000},
+  {ItemId::kSeaIncense,0,3000},
+  {ItemId::kLaxIncense,0,3000},
+  {ItemId::kRoseIncense,0,3000},
+  {ItemId::kPureIncense,0,3000},
+  {ItemId::kRockIncense,0,3000},
+  {ItemId::kOddIncense,0,3000},
+  {ItemId::kLuckIncense,0,3000},
+  {ItemId::kFullIncense,0,3000},
+  {ItemId::kWaveIncense,0,3000}
+};
+static const pokemon::ShopItem kShopLegendary[]={
+  {ItemId::kFlamePlate,0,3000},
+  {ItemId::kSplashPlate,0,3000},
+  {ItemId::kZapPlate,0,3000},
+  {ItemId::kMeadowPlate,0,3000},
+  {ItemId::kIciclePlate,0,3000},
+  {ItemId::kFistPlate,0,3000},
+  {ItemId::kToxicPlate,0,3000},
+  {ItemId::kEarthPlate,0,3000},
+  {ItemId::kSkyPlate,0,3000},
+  {ItemId::kMindPlate,0,3000},
+  {ItemId::kInsectPlate,0,3000},
+  {ItemId::kStonePlate,0,3000},
+  {ItemId::kSpookyPlate,0,3000},
+  {ItemId::kDracoPlate,0,3000},
+  {ItemId::kDreadPlate,0,3000},
+  {ItemId::kIronPlate,0,3000},
+  {ItemId::kPixiePlate,0,3000},
+  {ItemId::kBurnDrive,0,3000},
+  {ItemId::kChillDrive,0,3000},
+  {ItemId::kDougeDrive,0,3000},
+  {ItemId::kShockDrive,0,3000},
+  {ItemId::kAdamantOrb,0,10000},
+  {ItemId::kLustrousOrb,0,10000},
+  {ItemId::kGriseousOrb,0,10000}
+};
+static const pokemon::ShopItem kShopMegaA[]={
+  {ItemId::kAbomasite,0,25000},
+  {ItemId::kAbsolite,0,25000},
+  {ItemId::kAerodactylite,0,25000},
+  {ItemId::kAggronite,0,25000},
+  {ItemId::kAlakazite,0,25000},
+  {ItemId::kAltarianite,0,25000},
+  {ItemId::kAmpharosite,0,25000},
+  {ItemId::kAudinite,0,25000},
+  {ItemId::kBanettite,0,25000},
+  {ItemId::kBeedrillite,0,25000},
+  {ItemId::kBlastoisinite,0,25000},
+  {ItemId::kBlazikenite,0,25000},
+  {ItemId::kCameruptite,0,25000},
+  {ItemId::kCharizarditeX,0,25000},
+  {ItemId::kCharizarditeY,0,25000},
+  {ItemId::kDiancite,0,25000},
+  {ItemId::kGalladite,0,25000},
+  {ItemId::kGarchompite,0,25000},
+  {ItemId::kGardevoirite,0,25000},
+  {ItemId::kGengarite,0,25000},
+  {ItemId::kGlalitite,0,25000},
+  {ItemId::kGyaradosite,0,25000},
+  {ItemId::kHeracronite,0,25000},
+  {ItemId::kHoundoominite,0,25000}
+};
+static const pokemon::ShopItem kShopMegaB[]={
+  {ItemId::kKangaskhanite,0,25000},
+  {ItemId::kLatiasite,0,25000},
+  {ItemId::kLatiosite,0,25000},
+  {ItemId::kLopunnite,0,25000},
+  {ItemId::kLucarionite,0,25000},
+  {ItemId::kManectite,0,25000},
+  {ItemId::kMawilite,0,25000},
+  {ItemId::kMedichamite,0,25000},
+  {ItemId::kMetagrossite,0,25000},
+  {ItemId::kMewtwoniteX,0,25000},
+  {ItemId::kMewtwoniteY,0,25000},
+  {ItemId::kPidgeotite,0,25000},
+  {ItemId::kPinsirite,0,25000},
+  {ItemId::kSablenite,0,25000},
+  {ItemId::kSalamencite,0,25000},
+  {ItemId::kSceptilite,0,25000},
+  {ItemId::kScizorite,0,25000},
+  {ItemId::kSharpedonite,0,25000},
+  {ItemId::kSlowbronite,0,25000},
+  {ItemId::kSteelixite,0,25000},
+  {ItemId::kSwampertite,0,25000},
+  {ItemId::kTyranitarite,0,25000},
+  {ItemId::kVenusaurite,0,25000}
+};
+static const pokemon::ShopItem kShopBP[]={
+  {ItemId::kFlameOrb,0,16},
+  {ItemId::kToxicOrb,0,16},
+  {ItemId::kPowerHerb,0,32},
+  {ItemId::kWhiteHerb,0,32},
+  {ItemId::kRedCard,0,32},
+  {ItemId::kWeaknessPolicy,0,32},
+  {ItemId::kChoiceBand,0,48},
+  {ItemId::kChoiceSpecs,0,48},
+  {ItemId::kChoiceScarf,0,48},
+  {ItemId::kLifeOrb,0,48},
+  {ItemId::kAssaultVest,0,48},
+  {ItemId::kFocusSash,0,48},
+  {ItemId::kFocusBand,0,48},
+  {ItemId::kExpertBelt,0,48},
+  {ItemId::kAirBalloon,0,48},
+  {ItemId::kSafetyGoggles,0,48},
+  {ItemId::kMuscleBand,0,48},
+  {ItemId::kWiseGlasses,0,48},
+  {ItemId::kScopeLens,0,48},
+  {ItemId::kWideLens,0,48},
+  {ItemId::kZoomLens,0,48},
+  {ItemId::kBrightPowder,0,48},
+  {ItemId::kBindingBand,0,48},
+  {ItemId::kIronBall,0,48},
+  {ItemId::kLeftovers,0,48},
+  {ItemId::kBlackSludge,0,48},
+  {ItemId::kEviolite,0,48},
+  {ItemId::kRockyHelmet,0,48},
+  {ItemId::kLightClay,0,32},
+  {ItemId::kMentalHerb,0,32},
+  {ItemId::kQuickClaw,0,32},
+  {ItemId::kShedShell,0,32},
+  {ItemId::kDampRock,0,16},
+  {ItemId::kHeatRock,0,16},
+  {ItemId::kIcyRock,0,16},
+  {ItemId::kSmoothRock,0,16}
+};
+void ShopUpsert(pokemon::ShopData* data,ItemId id,u32 price){
+  if(!data||data->count>pokemon::ShopData::kMaxItems)return;
+  for(u32 i=0;i<data->count;++i)if(data->items[i].id==id){data->items[i].price=price;return;}
+  if(data->count<pokemon::ShopData::kMaxItems)data->items[data->count++]={id,0,price};
+}
+template<unsigned N> void ShopGroup(pokemon::ShopData* data,const pokemon::ShopItem (&items)[N]){
+  for(const auto& item:items)ShopUpsert(data,item.id,item.price);
+}
+void ShopCandy(pokemon::ShopData* data,u32 badges,bool champion){
+  ShopUpsert(data,kExpXS,100);ShopUpsert(data,kExpS,800);
+  if(badges>=3||champion)ShopUpsert(data,kExpM,3000);
+  if(badges>=8||champion){ShopUpsert(data,kExpL,10000);ShopUpsert(data,ItemId::kRareCandy,20000);}
+  if(champion)ShopUpsert(data,kExpXL,30000);
+}
+void ShopEnhance(pokemon::ShopData* data,u32 badges,bool champion,bool lily){
+  if(badges>=3||champion)ShopUpsert(data,kEvolutionPrism,5000);
+  if(lily||badges>=6||champion){
+    ShopUpsert(data,kFormCrystal,5000);ShopUpsert(data,kBlankTraining,2500);ShopUpsert(data,kResetMochi,5000);
+  }
+  if(badges>=8||champion){
+    ShopUpsert(data,kSilverBottleCap,10000);ShopUpsert(data,kBlankCap,2500);ShopUpsert(data,kBlackCap,15000);
+    ShopUpsert(data,kSilverTraining,5000);ShopUpsert(data,kNatureMint,10000);ShopUpsert(data,kBondCrystal,25000);
+  }
+  if(champion){ShopUpsert(data,kGoldenBottleCap,60000);ShopUpsert(data,kGoldenTraining,20000);ShopUpsert(data,kAbilityPatch,50000);}
+}
+template<unsigned N> u32 ShopPrice(ItemId id,const pokemon::ShopItem (&items)[N]){
+  for(const auto& item:items)if(item.id==id)return item.price;return 0;
+}
+}
+void AnastasiaPatchShop(pokemon::ShopData* data,ShopType type,u32 id,bool for_sale){
+  (void)id;(void)for_sale;
+  if(!data||data->count>pokemon::ShopData::kMaxItems||READ32(sys::address::kGameManager)==0)return;
+  u32 zone=static_cast<u32>(core::DataManager::GetInstance().GetPlayerZone());
+  const bool resort=(zone>=209&&zone<=213)||(zone>=516&&zone<=524);
+  if(type==ShopType::kBattlePoint){
+    if(resort)ShopGroup(data,kShopBP);
+    return;
+  }
+  if(type!=ShopType::kNormal)return;
+  const bool champion=Champion();
+  const u32 badges=Badges();
+  // All native entries remain; only existing prices and extra stock change.
+  // Keep dedicated BP goods out of any newly authored money stock.
+  if(zone==229||zone==285){
+    ShopGroup(data,kShopBalls);
+    ShopCandy(data,badges,champion);
+    if(champion)ShopUpsert(data,ItemId::kMasterBall,100000);
+    if(zone==285)ShopEnhance(data,badges,champion,false);
+  }
+  if(zone==260)ShopCandy(data,badges,champion);
+  if(zone==279&&(badges>=3||champion)){ShopGroup(data,kShopEvolution);ShopUpsert(data,kEvolutionPrism,5000);}
+  if(zone==241&&(badges>=6||champion))ShopGroup(data,kShopFossils);
+  if(zone==266&&(badges>=3||champion))ShopGroup(data,kShopTraining);
+  if(zone==324){ShopCandy(data,badges,champion);ShopEnhance(data,badges,champion,true);}
+  if(zone==325){ShopGroup(data,kShopEvolution);ShopGroup(data,kShopFossils);ShopUpsert(data,kEvolutionPrism,5000);}
+  if(zone==326)ShopGroup(data,kShopTraining);
+  if((zone==331||zone==327)&&(badges>=7||champion)){
+    ShopGroup(data,kShopLegendary);
+    if(champion){ShopUpsert(data,ItemId::kRedOrb,25000);ShopUpsert(data,ItemId::kBlueOrb,25000);}
+  }
+  if(zone==302&&champion)ShopGroup(data,kShopMegaA);
+  if(zone==342&&champion)ShopGroup(data,kShopMegaB);
+  // Restore agreed prices in any native money shop already selling an item.
+  for(u32 i=0;i<data->count;++i){
+    ItemId item=data->items[i].id;
+    u32 price=ShopPrice(item,kShopBalls);
+    if(!price)price=ShopPrice(item,kShopEvolution);
+    if(!price)price=ShopPrice(item,kShopFossils);
+    if(!price)price=ShopPrice(item,kShopTraining);
+    if(!price)price=ShopPrice(item,kShopLegendary);
+    if(!price)price=ShopPrice(item,kShopMegaA);
+    if(!price)price=ShopPrice(item,kShopMegaB);
+    if(item==ItemId::kRareCandy)price=20000;
+    if(item==ItemId::kMasterBall)price=100000;
+    if(item==ItemId::kRedOrb||item==ItemId::kBlueOrb)price=25000;
+    if(price)data->items[i].price=price;
+  }
+}
+void AnastasiaPatchItemPrice(pokemon::ItemData* data){
+  if(!data)return;
+  ItemId id=data->id;
+  u32 price=ShopPrice(id,kShopBalls);
+  if(!price)price=ShopPrice(id,kShopEvolution);
+  if(!price)price=ShopPrice(id,kShopFossils);
+  if(!price)price=ShopPrice(id,kShopTraining);
+  if(!price)price=ShopPrice(id,kShopLegendary);
+  if(!price)price=ShopPrice(id,kShopMegaA);
+  if(!price)price=ShopPrice(id,kShopMegaB);
+  if(id==ItemId::kRareCandy)price=20000;
+  if(id==ItemId::kMasterBall)price=60000; // u16 native price; shop uses u32.
+  if(id==ItemId::kRedOrb||id==ItemId::kBlueOrb)price=25000;
+  if(price)data->price=static_cast<u16>(price);
+}
+#endif
+
 void SetUpHack() {
   RegisterGoldenBottleCap();
   RegisterSilverBottleCap();
