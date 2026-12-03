@@ -30,6 +30,8 @@
 #include "pokemon/native/item_data.h"
 #include "pokemon/address.h"
 
+__attribute__((weak)) void AnastasiaPatchItemPrice(pokemon::ItemData*);
+
 namespace pokemon {
 
 namespace {
@@ -138,6 +140,7 @@ u32 ItemCustomizer::GetParamHook(ItemData* item, u32 param_id) {
   const ItemData* changed = GetOverride(item->id);
   if (changed != nullptr) memcpy(item, changed, sizeof(ItemData));
   feat.on_item_data.Emit(item);
+  if (AnastasiaPatchItemPrice != nullptr) AnastasiaPatchItemPrice(item);
 
   return GetParam(item, param_id);
 }
