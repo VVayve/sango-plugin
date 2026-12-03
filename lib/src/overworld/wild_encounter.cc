@@ -34,6 +34,8 @@
 #include "pokemon/address.h"
 #include "ui/log.h"
 
+__attribute__((weak)) bool AnastasiaRepelActive();
+
 namespace overworld {
 
 namespace {
@@ -170,6 +172,7 @@ u16* WildEncounter::GetDexNavTable(EncounterData* data, s32 data_size,
 // The chance of an encounter at each step. The game compares a random number
 // from 0 to 99 with it: 0 never meets a Pokémon, 100 or more always does.
 u32 WildEncounter::GetEncounterChanceHook(void* work, const void* pattern) {
+  if (AnastasiaRepelActive != nullptr && AnastasiaRepelActive()) return 0;
   switch (GetInstance().mode) {
     case Mode::kNever:
       return 0;
