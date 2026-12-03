@@ -299,10 +299,10 @@ void SetTrainingIV(pokemon::CoreData& p,u32 stat,u32 value) {
 }
 // PK6 current-handler byte at 0x93. OT friendship at 0xCA; HT at 0xA2.
 u32 CurrentFriendship(const pokemon::CoreData& p) {
-  return p.__0 == 0 ? p.training_friendship : p.happiness;
+  return p.__0 == 0 ? p.training_friendship : p.__2;
 }
 void SetCurrentFriendship(pokemon::CoreData& p,u8 value) {
-  if(p.__0 == 0) p.training_friendship=value; else p.happiness=value;
+  if(p.__0 == 0) p.training_friendship=value; else p.__2=value;
 }
 bool TrainingConfirm(script::Context& s,const c16* prompt) {
   s.ShowMessage(prompt,script::WindowType::kSystem,script::kPlayerObject);
@@ -320,7 +320,7 @@ s32 TrainingStatChoice(script::Context& s,const u32* values,u32 max,bool editor=
 s32 ChooseEVValue(script::Context& s,u32 max) {
   static const c16* const digits[]={u"0",u"1",u"2",u"3",u"4",u"5",u"6",u"7",u"8",u"9",u"Cancel"};
   ItemText msg;msg.Add(u"Maximum allowed: ");msg.Number(max);
-  msg.Add(u"\\nChoose an EV value.");SilverTalk(s,msg.data);s.Wait(15);
+  msg.Add(u"\nChoose an EV value.");SilverTalk(s,msg.data);s.Wait(15);
   s32 a=s.Choose({u"0",u"100",u"200",u"Maximum",u"Cancel"},true);
   if(a<0||a==4)return -1;if(a==3)return max;
   SilverTalk(s,u"Choose the tens digit.");s.Wait(15);s32 b=s.Choose(digits,11,true);
@@ -334,7 +334,7 @@ s32 ChooseEVValue(script::Context& s,u32 max) {
 void ShowChecker(script::Context& s,ItemId item,const pokemon::CoreData& p) {
   if(item==kFriendshipChecker) {
     ItemText text;text.Add(u"Friendship: ");text.Number(CurrentFriendship(p));
-    text.Add(u"/255\\n");text.Percent(CurrentFriendship(p),255);SilverTalk(s,text.data);return;
+    text.Add(u"/255\n");text.Percent(CurrentFriendship(p),255);SilverTalk(s,text.data);return;
   }
   bool iv=item==kIVChecker;u32 total=0,perfect=0;
   for(u32 i=0;i<6;i+=2) {
@@ -342,13 +342,13 @@ void ShowChecker(script::Context& s,ItemId item,const pokemon::CoreData& p) {
     for(u32 j=i;j<i+2;++j) {
       u32 value=iv?SilverIV(p,j):TrainingEV(p,j);
       total+=value;if(value==(iv?31u:252u))++perfect;
-      if(j!=i)text.Add(u"\\n");text.Add(kTrainingStats[j]);text.Add(u": ");
+      if(j!=i)text.Add(u"\n");text.Add(kTrainingStats[j]);text.Add(u": ");
       text.Number(value);text.Add(iv?u"/31":u"/252");
     }
     SilverTalk(s,text.data);s.Wait(15);
   }
   ItemText text;text.Add(iv?u"IV total: ":u"EV total: ");text.Number(total);
-  text.Add(iv?u"/186\\nPerfection: ":u"/510\\nTraining: ");
+  text.Add(iv?u"/186\nPerfection: ":u"/510\nTraining: ");
   text.Percent(total,iv?186:510);SilverTalk(s,text.data);s.Wait(15);
   ItemText extra;
   if(iv){extra.Add(u"Perfect stats: ");extra.Number(perfect);extra.Add(u"/6");}
@@ -377,7 +377,7 @@ void OtherFieldItem(script::Context& s,ItemId item,u32 slot,const pokemon::CoreD
   else if(item==kGoldenTraining){
     while(true){
       total=0;for(auto v:ev)total+=v;
-      ItemText msg;msg.Add(u"EV allocation: ");msg.Number(total);msg.Add(u"/510\\nSelect a stat or Apply.");SilverTalk(s,msg.data);
+      ItemText msg;msg.Add(u"EV allocation: ");msg.Number(total);msg.Add(u"/510\nSelect a stat or Apply.");SilverTalk(s,msg.data);
       s32 stat=TrainingStatChoice(s,ev,252,true);
       if(stat<0||stat==7)return;if(stat==6)break;
       u32 limit=510-total+ev[stat];if(limit>252)limit=252;
@@ -447,7 +447,7 @@ void SilverFieldMenu(script::Context& s) {
       !SameTarget(before, pokemon::ReadPokemon(*target->core)) ||
       before.species == SpeciesId::kNone || before.is_egg || !s.HasItem(item) ||
       (item == kSilverBottleCap && !CanUseGoldenBottleCap(before))) {
-    SilverTalk(s, u"The Silver Bottle Cap could not be used.");
+    SilverTalk(s, u"This item could not be used.");
     return;
   }
   if (item != kSilverBottleCap) { OtherFieldItem(s,item,slot,before); return; }
