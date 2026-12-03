@@ -453,7 +453,7 @@ bool ItemExtension::RecoverHook(void* pokemon, u16 item, u16 move, u16 place,
   WithCoreData(pokemon, [&](pokemon::CoreData& core) {
     // Anastasia Test 9: refuse a stale or invalid stat selection before the
     // Bag is told to consume the Silver Bottle Cap. Other items are unchanged.
-    if (((item >= 811 && item <= 823) || item == 825 || item == 826) && spec->can_use != nullptr && !spec->can_use(core)) return;
+    if (((item >= 811 && item <= 823) || (item >= 825 && item <= 831)) && spec->can_use != nullptr && !spec->can_use(core)) return;
     applied = true;
     const c16* message = spec->use(core);
     static const c16 kDefault[] = u"{pokemon} used the item.";
